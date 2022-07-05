@@ -1,4 +1,3 @@
-test_rsa.py
 [source,python]
 import base64
 import Cryptodome.Cipher.PKCS1_OAEP as pk
