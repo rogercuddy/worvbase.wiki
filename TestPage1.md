@@ -1,9 +1,3 @@
-
-
-
-
-
-`
 # Example of caesar cipher implementation
 
 def translate_string(mode, message, key):
@@ -39,4 +33,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-`
