@@ -1,0 +1,60 @@
+
+[source,python]
+----
+import time
+import atexit
+import sys
+import pprint as pp
+
+cidw_script_end_time = None
+cidw_script_start_time = time.time()
+print(f'{__name__}')
+
+print(sys.argv)
+print(sys.orig_argv)
+
+
+@atexit.register
+def save_execution_time():
+    global cidw_script_end_time, cidw_script_start_time
+    cidw_script_end_time = time.time()
+    cidw_execution_time = cidw_script_end_time - cidw_script_start_time
+    print(f'Start: {cidw_script_start_time}, End: {cidw_script_end_time}, '
+          f'Execution: {cidw_execution_time} seconds')
+
+
+def instrumented_time(func):
+
+    def wrap(*args, **kwargs):
+        start = time.time()
+        result = func(*args, **kwargs)
+        end = time.time()
+        print(func.__name__, end - start)
+        return result
+    return wrap
+----
+
+[source,python]
+----
+import utils.learning_utils
+
+
+@utils.learning_utils.instrumented_time
+def main():
+    m2()
+    x = 1
+    for i in range(1, 10000000):
+        x += i
+    print(f'X is {x}')
+
+
+@utils.learning_utils.instrumented_time
+def m2():
+    time.sleep(10)
+
+
+if __name__ == '__main__':
+    main()
+----
+
+
