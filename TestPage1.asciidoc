@@ -1,76 +1,37 @@
 [source, python]
 ----
-# Python Program to find number of possible
-# values of X to satisfy A mod X = B
-import math
+import os
+import re
+import subprocess
 
-# Returns the number of divisors of (A - B)
-# greater than B
-def calculateDivisors (A, B):
-	N = A - B
-	noOfDivisors = 0
-	
-	a = math.sqrt(N)
-	for i in range(1, int(a + 1)):
-		# if N is divisible by i
-		if ((N % i == 0)):
-			# count only the divisors greater than B
-			if (i > B):
-				noOfDivisors +=1
-				
-			# checking if a divisor isnot counted twice
-			if ((N / i) != i and (N / i) > B):
-				noOfDivisors += 1;
-				
-	return noOfDivisors
-	
-# Utility function to calculate number of all
-# possible values of X for which the modular
-# equation holds true
-	
-def numberOfPossibleWaysUtil (A, B):
-	# if A = B there are infinitely many solutions
-	# to equation or we say X can take infinitely
-	# many values > A. We return -1 in this case
-	if (A == B):
-		return -1
-		
-	# if A < B, there are no possible values of
-	# X satisfying the equation
-	if (A < B):
-		return 0
-		
-	# the last case is when A > B, here we calculate
-	# the number of divisors of (A - B), which are
-	# greater than B
-	
-	noOfDivisors = 0
-	noOfDivisors = calculateDivisors;
-	return noOfDivisors
-		
-	
-# Wrapper function for numberOfPossibleWaysUtil()
-def numberOfPossibleWays(A, B):
-	noOfSolutions = numberOfPossibleWaysUtil(A, B)
-	
-	#if infinitely many solutions available
-	if (noOfSolutions == -1):
-		print ("For A = " , A , " and B = " , B
-				, ", X can take Infinitely many values"
-				, " greater than " , A)
-	
-	else:
-		print ("For A = " , A , " and B = " , B
-				, ", X can take " , noOfSolutions
-				, " values")
-# main()
-A = 26
-B = 2
-numberOfPossibleWays(A, B)
+# Define the root directory to scan
+root_dir = '/path/to/root/directory'
 
+# Define the regular expression to match import statements
+import_regex = re.compile(r'^\s*import\s+(\w+)', re.MULTILINE)
+from_import_regex = re.compile(r'^\s*from\s+(\w+)\s+import', re.MULTILINE)
 
-A = 21
-B = 5
-numberOfPossibleWays(A, B)
+# Define a set to store the dependencies
+dependencies = set()
 
-# Contributed by _omg
+# Recursively scan the root directory and its subdirectories
+for root, dirs, files in os.walk(root_dir):
+    # Filter the Python files
+    py_files = [f for f in files if f.endswith('.py')]
+    for file in py_files:
+        # Read the contents of the file
+        file_path = os.path.join(root, file)
+        with open(file_path, 'r') as f:
+            content = f.read()
+
+        # Extract the dependencies from the import statements
+        matches = import_regex.findall(content)
+        matches += from_import_regex.findall(content)
+        dependencies.update(matches)
+
+# Generate the pip install statements for the dependencies
+install_statements = [f'pip install {dep}' for dep in dependencies]
+
+# Execute the pip install statements
+for statement in install_statements:
+    subprocess.run(statement, shell=True)
