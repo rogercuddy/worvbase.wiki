@@ -35,3 +35,77 @@ install_statements = [f'pip install {dep}' for dep in dependencies]
 # Execute the pip install statements
 for statement in install_statements:
     subprocess.run(statement, shell=True)
+----
+
+[source, python]
+----
+import os
+import stat
+import pathlib
+
+def set_directory_permissions_recursive(directory, permissions):
+    if not isinstance(directory, str):
+        raise TypeError("Directory argument must be a string")
+    
+    if not isinstance(permissions, str) or not permissions.isdigit():
+        raise ValueError("Permissions argument must be a string containing octal digits")
+
+    if not 0 <= int(permissions, 8) <= 0o777:
+        raise ValueError("Permissions must be an octal value between 0 and 777")
+    
+    directory_path = pathlib.Path(directory)
+    
+    if not directory_path.exists():
+        raise FileNotFoundError(f"Directory '{directory}' does not exist")
+    
+    if not directory_path.is_dir():
+        raise ValueError(f"'{directory}' is not a directory")
+    
+    try:
+        octal_permissions = int(permissions, 8)
+        
+        for root, dirs, files in os.walk(directory):
+            for entry in dirs + files:
+                entry_path = os.path.join(root, entry)
+                os.chmod(entry_path, octal_permissions)
+    except Exception as e:
+        raise RuntimeError(f"Failed to set permissions: {str(e)}")
+
+# Example usage:
+try:
+    set_directory_permissions_recursive("/path/to/directory", "755")
+    print("Permissions set successfully")
+except Exception as e:
+    print(f"Error: {str(e)}")
+----
+
+[source,python]
+----
+from pathlib import Path
+
+def set_directory_permission(directory_path: str, permission: int) -> None:
+    """Recursively set the directory tree to the specified permission.
+    
+    Args:
+    - directory_path (str): the root directory path to start the recursion from
+    - permission (int): the permission mode to set (e.g. 0o755)
+    """
+    path = Path(directory_path)
+    if not path.is_dir():
+        raise ValueError(f"{directory_path} is not a directory")
+
+    if not 0 <= permission <= 0o777: # octal base
+        raise ValueError(f"Invalid permission mode: {permission}")
+    
+    path.chmod(permission)
+    
+    for subpath in path.glob('**/*'):
+        if subpath.is_file() or subpath.is_dir():
+            subpath.chmod(permission)
+----
+
+
+
+
+
+
