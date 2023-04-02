@@ -103,7 +103,42 @@ def set_directory_permission(directory_path: str, permission: int) -> None:
         if subpath.is_file() or subpath.is_dir():
             subpath.chmod(permission)
 ----
+[source,html]
+----
+<script>
+$(document).ready(function() {
+  // Fetch the WSDL XML
+  $.ajax({
+    url: "https://cors-anywhere.herokuapp.com/http://example.com?wsdl",
+    dataType: "xml",
+    beforeSend: function(xhr) {
+      xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+    },
+    success: function(xml) {
+      // Convert XML to HTML string
+      let htmlString = xmlToString(xml);
 
+      // Insert the HTML string into the iframe
+      let iframe = document.getElementById("wsdlFrame");
+      let iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
+      iframeDoc.open();
+      iframeDoc.write(htmlString);
+      iframeDoc.close();
+    },
+    error: function(xhr, status, error) {
+      console.log("Error fetching WSDL XML:", error);
+    }
+  });
+
+  // Function to convert XML to HTML string
+  function xmlToString(xml) {
+    let serializer = new XMLSerializer();
+    let htmlString = "<pre>" + serializer.serializeToString(xml) + "</pre>";
+    return htmlString;
+  }
+});
+</script>
+----
 
 
 
