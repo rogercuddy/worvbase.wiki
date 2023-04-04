@@ -1,13 +1,58 @@
 
-[source,python]
+To structure small programs for effective unit testing and achieving high code coverage, follow these best practices:
+
+
+Modular design: Break down your program into smaller, independent modules or functions, each responsible for a single task. This enables you to test each module independently and makes it easier to identify and fix issues.
+
+
+
+Single Responsibility Principle: Ensure that each function or class adheres to the Single Responsibility Principle, meaning it should have only one responsibility. This simplifies testing and improves code maintainability.
+
+
+
+Dependency Injection: Pass dependencies (e.g., objects, functions, or configurations) as arguments to functions or classes, instead of creating them internally. This allows for easier mocking or stubbing during testing, and improves flexibility.
+
+
+
+Separate business logic from I/O: Keep input/output operations (e.g., reading/writing files or interacting with databases) separate from the core business logic. This makes it easier to test the logic independently of I/O operations.
+
+
+
+Use interfaces and abstract classes: When working with classes, utilize interfaces and abstract classes to define contracts for your code. This promotes a more testable design by allowing you to replace concrete implementations with test doubles, such as mocks or stubs.
+
+
+
+Avoid global state: Minimize the use of global variables or mutable state, as they can introduce hidden dependencies and make it difficult to test code in isolation.
+
+
+
+Error handling: Design your code to handle exceptions and error conditions gracefully. Test your code with both expected and unexpected inputs to ensure that it behaves correctly in various scenarios.
+
+
+
+Write testable code: Avoid using hard-to-test constructs, such as private or static methods, and refactor your code to make it more testable.
+
+
+
+Automated testing: Utilize a testing framework (e.g., pytest or unittest for Python) to automate your tests, and integrate testing into your development workflow using continuous integration tools.
+
+
+
+Code coverage analysis: Use code coverage tools (e.g., coverage.py for Python) to identify untested parts of your code and focus on increasing test coverage.
+
+
+By following these best practices, you can structure your small programs in a way that facilitates thorough unit testing and achieves high code coverage.
+
+
+[source, python]
 ----
 import time
 import atexit
 import sys
 import pprint as pp
 
-cidw_script_end_time = None
-cidw_script_start_time = time.time()
+script_end_time = None
+script_start_time = time. Time()
 print(f'{__name__}')
 
 print(sys.argv)
@@ -17,10 +62,10 @@ print(sys.orig_argv)
 @atexit.register
 def save_execution_time():
     global cidw_script_end_time, cidw_script_start_time
-    cidw_script_end_time = time.time()
-    cidw_execution_time = cidw_script_end_time - cidw_script_start_time
-    print(f'Start: {cidw_script_start_time}, End: {cidw_script_end_time}, '
-          f'Execution: {cidw_execution_time} seconds')
+    script_end_time = time. Time()
+    execution_time = script_end_time - script_start_time
+    print(f'Start: {script_start_time}, End: {script_end_time}, '
+          f'Execution: {execution_time} seconds')
 
 
 def instrumented_time(func):
@@ -28,13 +73,13 @@ def instrumented_time(func):
     def wrap(*args, **kwargs):
         start = time.time()
         result = func(*args, **kwargs)
-        end = time.time()
+        end = time. Time()
         print(func.__name__, end - start)
         return result
     return wrap
 ----
 
-[source,python]
+[source, python]
 ----
 import utils.learning_utils
 
@@ -50,7 +95,7 @@ def main():
 
 @utils.learning_utils.instrumented_time
 def m2():
-    time.sleep(10)
+    time. Sleep(10)
 
 
 if __name__ == '__main__':
