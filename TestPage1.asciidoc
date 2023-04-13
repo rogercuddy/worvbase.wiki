@@ -140,6 +140,50 @@ $(document).ready(function() {
 </script>
 ----
 
+[source, python]
+----
+import paramiko
+
+# Define the servers to connect to
+servers = ['server1.example.com', 'server2.example.com', 'server3.example.com']
+
+# Define the path to the private key file
+private_key_path = '/path/to/private/key'
+
+# Define a function to run pip list via SSH and return the modules as a list
+def get_installed_modules(server):
+    # Connect to the server using SSH with key authentication
+    ssh = paramiko.SSHClient()
+    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    private_key = paramiko.RSAKey.from_private_key_file(private_key_path)
+    ssh.connect(server, username='username', pkey=private_key)
+    
+    # Run pip list and capture the output
+    stdin, stdout, stderr = ssh.exec_command('pip list')
+    output = stdout.read().decode()
+
+    # Parse the output and extract the module names
+    modules = [line.split()[0] for line in output.split('\n')[2:-1]]
+    
+    # Close the SSH connection
+    ssh.close()
+    
+    # Return the list of installed modules
+    return modules
+
+# Call the function for each server and combine the module lists
+all_modules = []
+for server in servers:
+    modules = get_installed_modules(server)
+    all_modules += modules
+    
+# Remove duplicates and sort the list
+all_modules = list(set(all_modules))
+all_modules.sort()
+
+# Print the list of installed modules on all servers
+print(all_modules)
+----
 
 
 
