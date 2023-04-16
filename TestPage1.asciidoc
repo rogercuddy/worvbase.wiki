@@ -213,5 +213,39 @@ print(all_installed_modules)
 
 ----
 
+[source,python]
+----
+import paramiko
 
+# Get the list of servers
+servers = ["server1", "server2", "server3"]
+
+# Create a connection object for each server
+connections = []
+for server in servers:
+    connections.append(paramiko.SSHClient())
+    connections[-1].set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    connections[-1].connect(server, username="username", key_filename="key_file")
+
+# Execute pip on each server
+installed_modules = []
+for connection in connections:
+    stdin, stdout, stderr = connection.exec_command("pip list")
+    installed_modules.extend([line.strip() for line in stdout.readlines()])
+
+# Combine the lists and remove duplicates
+all_installed_modules = set(installed_modules)
+
+# Print the list of all installed modules
+print("The following modules are installed on all servers:")
+for module in all_installed_modules:
+    print(module)
+
+# Print the list of modules that are not installed on each server
+for server, installed_modules in zip(servers, installed_modules):
+    print("The following modules are not installed on server {}:".format(server))
+    for module in all_installed_modules - set(installed_modules):
+        print(module)
+
+----
 
