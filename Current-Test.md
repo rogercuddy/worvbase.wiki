@@ -68,7 +68,6 @@ compare_installed_modules(server_modules)
     <script type="text/javascript" src="https://www.jeasyui.com/easyui/jquery.min.js"></script>
     <script type="text/javascript" src="https://www.jeasyui.com/easyui/jquery.easyui.min.js"></script>
 </head>
-
 <body>
     <div class="easyui-layout" style="width:100%;height:100vh;">
         <div data-options="region:'north',split:false" style="height:50px;padding:10px;">Header</div>
@@ -90,24 +89,33 @@ compare_installed_modules(server_modules)
     </div>
 
     <script>
-        // URLs to be loaded in the panels
-        const urls = [
-            'url1.html', 'url2.html', 'url3.html', 'url4.html', 'url5.html',
-            'url6.html', 'url7.html', 'url8.html', 'url9.html', 'url10.html'
+        // Titles and URLs to be loaded in the panels
+        const panelsData = [
+            {title: 'Panel 1', url: 'url1.html'},
+            {title: 'Panel 2', url: 'url2.html'},
+            {title: 'Panel 3', url: 'url3.html'},
+            {title: 'Panel 4', url: 'url4.html'},
+            {title: 'Panel 5', url: 'url5.html'},
+            {title: 'Panel 6', url: 'url6.html'},
+            {title: 'Panel 7', url: 'url7.html'},
+            {title: 'Panel 8', url: 'url8.html'},
+            {title: 'Panel 9', url: 'url9.html'},
+            {title: 'Panel 10', url: 'url10.html'}
         ];
 
         const leftColumn = document.getElementById('left-column');
         const rightColumn = document.getElementById('right-column');
 
         // Create and add panels to the left and right columns
-        for (let i = 0; i < urls.length; i++) {
+        for (let i = 0; i < panelsData.length; i++) {
             const panel = document.createElement('div');
             panel.className = 'easyui-panel';
             panel.style.height = 'calc(20% - 12px)';
             panel.style.marginBottom = '10px';
-            panel.dataset.options = `fit:true, href:'${urls[i]}', contentStyle:'transform: scale(0.5);'`;
+            panel.dataset.options = `
+            panel.dataset.options = `title:'${panelsData[i].title}', fit:true, href:'${panelsData[i].url}', contentStyle:'transform: scale(0.5); transform-origin: top left;'`;
 
-            if (i < urls.length / 2) {
+            if (i < panelsData.length / 2) {
                 leftColumn.appendChild(panel);
             } else {
                 rightColumn.appendChild(panel);
@@ -122,6 +130,7 @@ compare_installed_modules(server_modules)
     </script>
 </body>
 </html>
+
 ```
 ## bardpanels
 ```html
