@@ -1,4 +1,7 @@
-[ssh get modules](#ssh-get-modules)
+[ssh get modules](#ssh-get-modules)  
+[chat panels](#chatpanels)  
+[bard panels](#bardpanels)  
+
 
 ## SSH Get Modules
 ```python
@@ -53,7 +56,7 @@ for server_name, server_info in servers.items():
 # Compare the installed modules on each server against the composite list
 compare_installed_modules(server_modules)
 ```
-## panels
+## chatpanels
 ```html
 <!DOCTYPE html>
 <html>
@@ -119,4 +122,47 @@ compare_installed_modules(server_modules)
     </script>
 </body>
 </html>
+```
+## bardpanels
+```html
+<!DOCTYPE html>
+<html>
+<head>
+  <title>My Web Page</title>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/easyui/1.4.4/themes/default/easyui.css" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/easyui/1.4.4/jquery.easyui.min.js"></script>
+</head>
+<body>
+  <h1>My Web Page</h1>
+  <div id="header"></div>
+  <div id="body">
+    <div id="panels">
+      <div class="easyui-panel" title="Panel 1" href="https://www.google.com/" style="width:200px;height:100px;"></div>
+      <div class="easyui-panel" title="Panel 2" href="https://www.yahoo.com/" style="width:200px;height:100px;"></div>
+      <div class="easyui-panel" title="Panel 3" href="https://www.bing.com/" style="width:200px;height:100px;"></div>
+      <div class="easyui-panel" title="Panel 4" href="https://www.duckduckgo.com/" style="width:200px;height:100px;"></div>
+      <div class="easyui-panel" title="Panel 5" href="https://www.wikipedia.org/" style="width:200px;height:100px;"></div>
+      <div class="easyui-panel" title="Panel 6" href="https://www.amazon.com/" style="width:200px;height:100px;"></div>
+      <div class="easyui-panel" title="Panel 7" href="https://www.ebay.com/" style="width:200px;height:100px;"></div>
+      <div class="easyui-panel" title="Panel 8" href="https://www.netflix.com/" style="width:200px;height:100px;"></div>
+      <div class="easyui-panel" title="Panel 9" href="https://www.hulu.com/" style="width:200px;height:100px;"></div>
+      <div class="easyui-panel" title="Panel 10" href="https://www.disneyplus.com/" style="width:200px;height:100px;"></div>
+    </div>
+  </div>
+  <div id="footer"></div>
+</body>
+</html>
+
+$(function() {
+  // Load the content of the panels.
+  $("#panels .easyui-panel").each(function() {
+    var href = $(this).attr("href");
+    $(this).load(href, function() {
+      // Scale the loaded content to 50% of normal size.
+      $(this).find("*").css("zoom", 0.5);
+    });
+  });
+});
+
 ```
