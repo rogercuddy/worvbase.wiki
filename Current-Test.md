@@ -175,3 +175,23 @@ $(function() {
 });
 
 ```
+
+## sqlcombine
+```sql
+DECLARE
+  v_sql VARCHAR2(32767);
+  v_columns VARCHAR2(32767);
+BEGIN
+  -- Generate the column list dynamically
+  SELECT LISTAGG(column_name, '||'' ''||') WITHIN GROUP (ORDER BY column_id)
+    INTO v_columns
+    FROM user_tab_cols
+    WHERE table_name = 'YOUR_TABLE';
+
+  -- Build the query using the dynamic column list
+  v_sql := 'SELECT ' || v_columns || ' FROM YOUR_TABLE';
+
+  -- Execute the query
+  EXECUTE IMMEDIATE v_sql;
+END;
+```
