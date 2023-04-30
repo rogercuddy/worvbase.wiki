@@ -1,6 +1,60 @@
 [ssh get modules](#ssh-get-modules)  
+[ssh modules2](#SSH-Modules2)  
 [chat panels](#chatpanels)  
 [bard panels](#bardpanels)  
+
+
+## SSH Modules2
+```python
+import paramiko
+from pathlib import Path
+import sys
+
+# Configuration: Replace with your own servers, usernames, and key paths
+servers = [
+    {"host": "server1.example.com", "username": "user1", "key_path": "path/to/key1"},
+    {"host": "server2.example.com", "username": "user2", "key_path": "path/to/key2"},
+    {"host": "server3.example.com", "username": "user3", "key_path": "path/to/key3"},
+]
+
+def connect_and_get_modules(server):
+    ssh = paramiko.SSHClient()
+    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+    key = paramiko.RSAKey.from_private_key_file(server["key_path"])
+    ssh.connect(server["host"], username=server["username"], pkey=key)
+
+    stdin, stdout, stderr = ssh.exec_command("pip freeze")
+    installed_modules = stdout.read().decode().strip().split("\n")
+    ssh.close()
+
+    return installed_modules
+
+def parse_module_names(modules):
+    return {module. Split("==")[0] for module in modules}
+
+composite_modules = set()
+server_modules = []
+
+for server in servers:
+    modules = connect_and_get_modules(server)
+    module_names = parse_module_names(modules)
+
+    server_modules.append(module_names)
+    composite_modules.update(module_names)
+
+print("Missing modules for each server:")
+for i, server_module in enumerate(server_modules, 1):
+    missing_modules = composite_modules - server_module
+    print(f"Server {i}: {', '.join(missing_modules) if missing_modules else 'None'}")
+
+print("\nBash script to install the composite list of modules:")
+print("#!/bin/bash")
+print("pip install \\")
+for module in sorted(composite_modules):
+    print(f"  {module} \\")
+print("  --upgrade")
+```
 
 
 ## SSH Get Modules
