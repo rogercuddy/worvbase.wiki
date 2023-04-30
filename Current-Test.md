@@ -1,7 +1,53 @@
+[random csv](#random-csv)  
 [ssh get modules](#ssh-get-modules)  
 [ssh modules2](#SSH-Modules2)  
 [chat panels](#chatpanels)  
 [bard panels](#bardpanels)  
+
+## random csv
+```python
+import csv
+import io
+import random
+import string
+
+
+def generate_random_csv(rows=20, cols=10):
+    # Create an in-memory file object
+    file = io.StringIO()
+
+    # Create a CSV writer object
+    writer = csv.writer(file)
+
+    # Define the column types
+    column_types = ['string', 'int', 'float', 'exponential']
+
+    # Write the header row
+    writer.writerow(['Column ' + str(i) for i in range(1, 11)])
+
+    # Write the data rows
+    for i in range(rows):
+        row = []
+        for j in range(cols):
+            column_type = column_types[j % len(column_types)]
+            if column_type == 'string':
+                row.append(''.join(random.choices(string.ascii_letters + string.digits, k=10)))
+            elif column_type == 'int':
+                row.append(random.randint(0, 100))
+            elif column_type == 'float':
+                row.append(round(random.uniform(0, 100), 2))
+            elif column_type == 'exponential':
+                row.append('{:.3e}'.format(random.uniform(.001, 1000)))
+        writer.writerow(row)
+
+    # Return the CSV data as a string
+    return file.getvalue()
+
+
+# Example usage
+csv_data = generate_random_csv()
+print(csv_data)
+```
 
 
 ## SSH Modules2
