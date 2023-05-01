@@ -4,6 +4,37 @@
 [chat panels](#chatpanels)  
 [bard panels](#bardpanels)  
 
+## format list strings
+```python
+from typing import List
+
+def format_list(lst: List[str], num_cols: int) -> str:
+    rows = [lst[i:i+num_cols] for i in range(0, len(lst), num_cols)]
+    max_lens = [max([len(str(row[i])) for row in rows if i < len(row)]) for i in range(num_cols)]
+    return '\n'.join([' '.join([str(row[i]).ljust(max_lens[i]) for i in range(num_cols) if i < len(row)]) for row in rows])
+
+lst = ['apple', 'banana', 'cherry', 'date', 'elderberry', 'fig', 'grape']
+num_cols = 3
+print(format_list(lst, num_cols))
+
+def test_format_list():
+    lst = ['apple', 'banana', 'cherry', 'date', 'elderberry', 'fig', 'grape']
+    num_cols = 3
+    expected_output = 'apple   banana  cherry \ndate    elderberry fig    \ngrape   '
+    assert format_list(lst, num_cols) == expected_output
+
+    lst = ['a', 'bb', 'ccc', 'dddd']
+    num_cols = 2
+    expected_output = 'a   bb \nccc dddd'
+    assert format_list(lst, num_cols) == expected_output
+
+    lst = ['a', 'bb', 'ccc', 'dddd']
+    num_cols = 3
+    expected_output = 'a   bb  ccc \ndddd   '
+    assert format_list(lst, num_cols) == expected_output
+
+```
+
 ## random csv
 ```python
 import csv
