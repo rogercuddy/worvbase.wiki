@@ -1,8 +1,44 @@
+[random dict](#random-dict)  
 [random csv](#random-csv)  
 [ssh get modules](#ssh-get-modules)  
 [ssh modules2](#SSH-Modules2)  
 [chat panels](#chatpanels)  
 [bard panels](#bardpanels)  
+
+## random dict
+```python
+import random
+import string
+
+def generate_random_value():
+    value_type = random.choice(["string", "integer", "float"])
+
+    if value_type == "string":
+        # Generate a random string of length 5
+        return ''.join(random.choices(string.ascii_letters, k=5))
+    elif value_type == "integer":
+        # Generate a random integer between 1 and 100
+        return random.randint(1, 100)
+    elif value_type == "float":
+        # Generate a random float between 0 and 1
+        return random.random()
+
+def generate_random_dict(num_elements):
+    random_dict = {}
+
+    for i in range(num_elements):
+        key = f"key_{i}"
+        value = generate_random_value()
+        random_dict[key] = value
+
+    return random_dict
+
+# Example usage
+num_elements = 10
+random_dict = generate_random_dict(num_elements)
+print(random_dict)
+```
+
 
 ## format list strings
 ```python
