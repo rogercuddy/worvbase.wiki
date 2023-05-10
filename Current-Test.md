@@ -5,6 +5,13 @@
 [chat panels](#chatpanels)  
 [bard panels](#bardpanels)  
 
+## grepsed
+```sh
+
+grep -rl 'python /cdwapps/CIDW/lib/python/runQz.py' DB | xargs sed -i 's|python /cdwapps/CIDW/lib/python/runQz.py|python3 /cdwapps/CIDW/lib/python3/runQz3.py|g'
+
+```
+
 ## random dict
 ```python
 import random
