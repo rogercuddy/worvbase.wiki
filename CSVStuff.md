@@ -1,5 +1,40 @@
 [Create CSV](create-csv)
 
+## docstring
+```python
+"""
+create_testing_csvs.py
+
+This module contains functions for creating CSV files with randomized data, useful for testing applications
+that process CSV files. 
+
+Key Functions:
+---------------
+- check_csv_directory(directory_name: str = None) -> str:
+    Checks if a supplied directory exists and creates a new one if not. If directory_name is None, 
+    a timestamped directory is created in the system's temp directory.
+    
+- generate_random_value(column_type: str) -> str:
+    Generates a random value based on the specified type. The type can be 'string', 'int', 'float', or 'exp'.
+
+- create_csv_files(base_file_name: str, csv_directory: str = None, rows: int = 10, cols: int = 10, 
+                   randomize_pct: float = 0.1, print_instead: bool = False) -> list:
+    Creates two CSV files with random data. A certain percentage of values in the second file are randomly altered.
+    It returns a list of differences between the two CSV files.
+
+Example usage:
+--------------
+import create_testing_csvs as ctc
+
+directory = ctc.check_csv_directory("test_directory")
+ctc.create_csv_files("test_file", directory, rows=20, cols=5, randomize_pct=0.2)
+
+This module also contains a main function that accepts command-line arguments for the parameters of create_csv_files.
+For help with these arguments, run:
+python create_testing_csvs.py --help
+"""
+```
+
 ## give main
 ```python
 import argparse
