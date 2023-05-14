@@ -1,5 +1,45 @@
 [Create CSV](create-csv)
 
+## give main
+```python
+import argparse
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate two CSV files with random data.")
+
+    parser.add_argument('--base_file_name', default='test', 
+                        help='The base name for the output CSV files.')
+    
+    parser.add_argument('--csv_directory', default=None,
+                        help='The directory to put the generated CSV files into. If not provided, a directory with a name that includes a timestamp will be created in the system temp directory.')
+
+    parser.add_argument('--rows', type=int, default=10, 
+                        help='The number of rows in each CSV file. Defaults to 10.')
+    
+    parser.add_argument('--cols', type=int, default=10, 
+                        help='The number of columns in each CSV file. Defaults to 10.')
+    
+    parser.add_argument('--randomize_pct', type=float, default=0.1,
+                        help='The percentage of values to change in the second CSV file. Should be in the range [0, 1]. Defaults to 0.1.')
+    
+    parser.add_argument('--print_instead', action='store_true',
+                        help='If set, print the CSV data to the console instead of saving it as files.')
+
+    args = parser.parse_args()
+
+    create_csv_files(
+        base_file_name=args.base_file_name,
+        csv_directory=args.csv_directory,
+        rows=args.rows,
+        cols=args.cols,
+        randomize_pct=args.randomize_pct,
+        print_instead=args.print_instead,
+    )
+
+if __name__ == "__main__":
+    main()
+
+```
 
 ## create csv
 ```python
