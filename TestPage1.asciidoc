@@ -1,5 +1,44 @@
 [source, python]
 ----
+import subprocess
+import re
+
+# Specify your Perl script here
+perl_script = 'path_to_your_perl_script.pl'
+
+# Run the Perl script with Devel::Trace, capturing stderr
+process = subprocess.run(['perl', '-d:Trace', perl_script], stderr=subprocess.PIPE, text=True)
+
+# Split the stderr output into lines
+lines = process.stderr.split('\n')
+
+# Initialize a dictionary to store the function call counts
+call_counts = {}
+
+# Regular expression to match function call lines
+regex = re.compile(r'>> .* \(.*\)')
+
+# Process each line of the stderr output
+for line in lines:
+    # If this line is a function call
+    if regex.match(line):
+        # Extract the function name
+        function_name = line.split(' ')[1]
+
+        # Increment the count for this function
+        if function_name in call_counts:
+            call_counts[function_name] += 1
+        else:
+            call_counts[function_name] = 1
+
+# Print the function call counts
+for function_name, count in call_counts.items():
+    print(f'{function_name}: {count} calls')
+----
+
+
+[source, python]
+----
 import os
 import re
 import subprocess
