@@ -5,6 +5,10 @@
 [chat panels](#chatpanels)  
 [bard panels](#bardpanels)  
 
+## immediate dir count
+```bash
+for dir in ./*/; do dir=${dir%*/}; echo -n "${dir##*/}: "; find "${dir}" -maxdepth 1 -type f | wc -l; done
+```
 
 ## random dict
 ```python
