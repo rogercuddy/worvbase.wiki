@@ -5,6 +5,28 @@
 [chat panels](#chatpanels)  
 [bard panels](#bardpanels)  
 
+## git 90d
+```bash
+#!/bin/bash
+
+# Fetch all the branches
+git fetch origin
+
+# Get all the branches that have been merged into 'develop'
+merged_branches=$(git branch -r --merged origin/develop)
+
+# Check each branch
+for branch in $merged_branches; do
+    # Get the date of the last commit in the branch
+    last_commit_date=$(git show --format="%ci" $branch | head -n 1)
+
+    # Check if the last commit date is older than 90 days
+    if [[ $(date -d "$last_commit_date" +%s) -le $(date -d '90 days ago' +%s) ]]; then
+        echo $branch
+    fi
+done
+```
+
 ## immediate dir count
 ```bash
 for dir in ./*/; do dir=${dir%*/}; echo -n "${dir##*/}: "; find "${dir}" -maxdepth 1 -type f | wc -l; done
