@@ -5,6 +5,62 @@
 [chat panels](#chatpanels)  
 [bard panels](#bardpanels)  
 
+## count AUTO
+```python
+import os
+import sqlite3
+import psutil
+import schedule
+import time
+from datetime import datetime
+from daemon import DaemonContext
+
+def count_auto_processes():
+    """
+    Counts the number of running processes that contain the string 'AUTO' in their command line.
+    The timestamp and count are stored in an SQLite database.
+    """
+    # Establish a connection to the SQLite database
+    conn = sqlite3.connect('process_counts.db')
+    cursor = conn.cursor()
+
+    # Create the table if it does not exist
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS process_counts (
+            timestamp TEXT,
+            count INTEGER
+        )
+    """)
+
+    # Get the current count of 'AUTO' processes
+    count = sum('AUTO' in ' '.join(p.cmdline()) for p in psutil.process_iter(['cmdline']))
+
+    # Insert the count and the current timestamp into the database
+    cursor.execute("""
+        INSERT INTO process_counts (timestamp, count) VALUES (?, ?)
+    """, (datetime.now().isoformat(), count))
+
+    # Commit the transaction and close the connection
+    conn.commit()
+    conn.close()
+
+def run_daemon():
+    """
+    Runs the process count task as a daemon process.
+    """
+    # Schedule the task to run every 3 seconds
+    schedule.every(3).seconds.do(count_auto_processes)
+
+    # Run the task in a daemon context
+    with DaemonContext():
+        while True:
+            schedule.run_pending()
+            time.sleep(1)
+
+if __name__ == "__main__":
+    run_daemon()
+````
+
 ## git 90d
 ```bash
 #!/bin/bash
