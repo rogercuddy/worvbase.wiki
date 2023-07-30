@@ -4,6 +4,102 @@
 [ssh modules2](#SSH-Modules2)  
 [chat panels](#chatpanels)  
 [bard panels](#bardpanels)  
+[encrypt utils](#encryption_utils)
+
+## encryption_utils
+```python
+import rsa
+import base64
+
+# Default keys
+DEFAULT_PRIVATE_KEY = 'YOUR_RSA_PRIVATE_KEY'
+DEFAULT_PUBLIC_KEY = 'YOUR_RSA_PUBLIC_KEY'
+
+class EncryptionUtil:
+    """
+    Utility class for RSA encryption and decryption.
+
+    Attributes:
+        public_key (rsa.PublicKey): The public key used for encryption.
+        private_key (rsa.PrivateKey): The private key used for decryption.
+    """
+
+    def __init__(self, private_key=DEFAULT_PRIVATE_KEY, public_key=DEFAULT_PUBLIC_KEY):
+        """
+        Initialize an EncryptionUtil object with the provided keys.
+
+        Args:
+            private_key (rsa.PrivateKey, optional): The private key used for decryption.
+            public_key (rsa.PublicKey, optional): The public key used for encryption.
+        """
+        self.private_key = rsa.PrivateKey.load_pkcs1(private_key)
+        self.public_key = rsa.PublicKey.load_pkcs1(public_key)
+
+    def encrypt(self, message: str, encode_base64: bool = False) -> bytes:
+        """
+        Encrypt a message using RSA encryption.
+
+        Args:
+            message (str): The message to encrypt.
+            encode_base64 (bool): If True, return a base64-encoded encrypted message.
+
+        Returns:
+            bytes: The encrypted message.
+        """
+        encrypted_message = rsa.encrypt(message.encode(), self.public_key)
+        if encode_base64:
+            return base64.b64encode(encrypted_message)
+        return encrypted_message
+
+    def decrypt(self, encrypted_message) -> str:
+        """
+        Decrypt a message using RSA decryption.
+
+        Args:
+            encrypted_message (bytes or str): The encrypted message.
+
+        Returns:
+            str: The decrypted message.
+        """
+        if isinstance(encrypted_message, str):
+            encrypted_message = base64.b64decode(encrypted_message)
+        decrypted_message = rsa.decrypt(encrypted_message, self.private_key)
+        return decrypted_message.decode()
+```
+
+## test_encryption_utils
+```python
+import pytest
+from encryption_utils.encryption_util import EncryptionUtil, DEFAULT_PRIVATE_KEY, DEFAULT_PUBLIC_KEY
+
+class TestEncryptionUtil:
+    """
+    Test cases for the EncryptionUtil class.
+    """
+
+    @pytest.fixture
+    def encryption_util(self):
+        return EncryptionUtil()
+
+    @pytest.mark.parametrize("encode_base64", [True, False])
+    def test_encrypt_decrypt(self, encryption_util, encode_base64):
+        """
+        Test case for the encrypt and decrypt methods.
+        """
+        original_message = "Test message"
+        encrypted_message = encryption_util.encrypt(original_message, encode_base64)
+        decrypted_message = encryption_util.decrypt(encrypted_message)
+        assert decrypted_message == original_message
+
+    def test_default_keys(self, encryption_util):
+        """
+        Test case for the default keys.
+        """
+        assert encryption_util.private_key.save_pkcs1() == DEFAULT_PRIVATE_KEY
+        assert encryption_util.public_key.save_pkcs1() == DEFAULT_PUBLIC_KEY
+```
+
+
 
 ## count AUTO
 ```python
