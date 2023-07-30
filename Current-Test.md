@@ -10,6 +10,7 @@
 ```python
 import rsa
 import base64
+import os
 
 # Default keys
 DEFAULT_PRIVATE_KEY = 'YOUR_RSA_PRIVATE_KEY'
@@ -29,11 +30,20 @@ class EncryptionUtil:
         Initialize an EncryptionUtil object with the provided keys.
 
         Args:
-            private_key (rsa.PrivateKey, optional): The private key used for decryption.
-            public_key (rsa.PublicKey, optional): The public key used for encryption.
+            private_key (str, optional): The private key used for decryption. It can be either the key itself or a filename.
+            public_key (str, optional): The public key used for encryption. It can be either the key itself or a filename.
         """
-        self.private_key = rsa.PrivateKey.load_pkcs1(private_key)
-        self.public_key = rsa.PublicKey.load_pkcs1(public_key)
+        if os.path.isfile(private_key):
+            with open(private_key, 'rb') as key_file:
+                self.private_key = rsa.PrivateKey.load_pkcs1(key_file.read())
+        else:
+            self.private_key = rsa.PrivateKey.load_pkcs1(private_key)
+
+        if os.path.isfile(public_key):
+            with open(public_key, 'rb') as key_file:
+                self.public_key = rsa.PublicKey.load_pkcs1(key_file.read())
+        else:
+            self.public_key = rsa.PublicKey.load_pkcs1(public_key)
 
     def encrypt(self, message: str, encode_base64: bool = False) -> bytes:
         """
@@ -65,6 +75,7 @@ class EncryptionUtil:
             encrypted_message = base64.b64decode(encrypted_message)
         decrypted_message = rsa.decrypt(encrypted_message, self.private_key)
         return decrypted_message.decode()
+
 ```
 
 ## test_encryption_utils
