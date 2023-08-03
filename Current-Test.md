@@ -6,6 +6,30 @@
 [bard panels](#bardpanels)  
 [encrypt utils](#encryption_utils)
 
+```python
+import pytest
+import cx_Oracle
+from unittest.mock import Mock
+
+@pytest.fixture
+def mock_db_connection(mocker):
+    mock = Mock(spec=cx_Oracle.Connection)
+    mocker.patch('my_module.get_db_connection', return_value=mock)
+    return mock
+
+def test_my_function(mock_db_connection):
+    mock_cursor = Mock(spec=cx_Oracle.Cursor)
+    mock_cursor.execute.return_value = [('user1', 'email1'), ('user2', 'email2')]
+    mock_db_connection.cursor.return_value = mock_cursor
+
+    # Call your function that uses the database connection
+    result = my_function()
+
+    # Assert that the result is what you expected
+    assert result == {'user1': 'email1', 'user2': 'email2'}
+```
+
+
 ## encryption_utils
 ```python
 import rsa
