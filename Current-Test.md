@@ -7,6 +7,37 @@
 [encrypt utils](#encryption_utils)
 
 ```python
+# test_db.py 
+
+import cx_Oracle
+import pytest
+
+@pytest.fixture
+def mock_cx_oracle_conn():
+  mock_conn = pytest.Mock()
+  mock_cursor = mock_conn.cursor.return_value
+  mock_cursor.fetchall.return_value = [('John',), ('Jane',)]
+
+  cx_Oracle.connect = lambda *_: mock_conn
+  
+  yield mock_conn
+  
+  cx_Oracle.connect = cx_Oracle.connect
+
+def test_get_users(mock_cx_oracle_conn):
+
+  from mymodule import get_users
+
+  users = get_users()
+
+  assert users == ['John', 'Jane']
+
+  mock_cx_oracle_conn.cursor.assert_called_once()
+  mock_cursor.execute.assert_called_with('SELECT username FROM users')
+```
+
+
+```python
 import pytest
 import cx_Oracle
 from unittest.mock import Mock
