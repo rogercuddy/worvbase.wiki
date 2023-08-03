@@ -20,10 +20,6 @@
 
 11. Documentation and support: Provide comprehensive documentation, including user guides, tutorials, and example use cases. Offer responsive user support to address questions and troubleshoot issues.
 
-##USER:
-Please continue
-
-##ASSISTANT:
 12. Cross-platform compatibility: Develop the tool to be compatible with multiple operating systems, such as Windows, macOS, and Linux. This will make it accessible to a wider range of users.
 
 13. Batch processing: Implement functionality for batch processing to allow users to compare multiple datasets or files simultaneously, which can save time and effort.
