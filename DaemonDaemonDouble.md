@@ -1,5 +1,34 @@
 
 ```python
+class DummyDaemon(Daemon):
+    """
+    A Daemon subclass that sleeps for a specified duration when it's started.
+
+    This class is intended to be used for testing the Daemon class.
+    """
+
+    def __init__(self, pidfile, sleep_duration=1, **kwargs):
+        """
+        Initialize the DummyDaemon object.
+
+        Args:
+            pidfile (str): The path to the file where the daemon process ID should be written.
+            sleep_duration (float, optional): The duration (in seconds) that the daemon should sleep when it's started. Defaults to 1.
+            **kwargs: Additional keyword arguments to pass to the Daemon constructor.
+        """
+        super().__init__(pidfile, **kwargs)
+        self.sleep_duration = sleep_duration
+
+    def run(self):
+        """
+        Sleep for the specified duration.
+
+        This method is called when the daemon is started.
+        """
+        time.sleep(self.sleep_duration)
+```
+
+```python
 import os
 import sys
 import signal
