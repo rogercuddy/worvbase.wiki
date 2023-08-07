@@ -1,5 +1,163 @@
 
 ```python
+import schedule
+import paramiko
+import random
+
+class HostDaemon(Daemon):
+    def __init__(self, host_name, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.host_name = host_name
+        self.other_hosts = [h for h in ["host1", "host2", "host3"] if h != self.host_name]
+
+    def check_other_hosts(self):
+        """
+        Check other hosts to ensure the process is running, and restart if necessary.
+        """
+        # SSH credentials (you would typically load these from a secure location)
+        ssh_user = "username"
+        ssh_key_path = "/path/to/private_key.pem"
+        
+        for host in self.other_hosts:
+            ssh_client = paramiko.SSHClient()
+            ssh_client.load_system_host_keys()
+            ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            
+            try:
+                # Connect to the host
+                ssh_client.connect(host, username=ssh_user, key_filename=ssh_key_path)
+                # Check if the process is running (replace with your specific command)
+                _, stdout, _ = ssh_client.exec_command("pgrep -f your_process_name")
+                if not stdout.read():
+                    # Restart the process if not running (replace with your specific command)
+                    ssh_client.exec_command("command_to_restart_process")
+            except Exception as e:
+                logging.error(f"Error connecting to {host}: {e}")
+            finally:
+                ssh_client.close()
+
+    def every_minute(self):
+        """
+        Routine to be executed every minute.
+        """
+        # Your code here
+        pass
+
+    def every_5_minutes(self):
+        """
+        Routine to be executed every 5 minutes.
+        """
+        # Your code here
+        pass
+
+    def run(self):
+        """
+        Overrides the run method to include scheduled tasks.
+        """
+        # Schedule the routines
+        schedule.every(3).minutes.do(self.check_other_hosts).tag("check_hosts")
+        schedule.every(60).seconds.do(self.every_minute).tag("every_minute")
+        schedule.every(5).minutes.do(self.every_5_minutes).tag("every_5_minutes")
+
+        while True:
+            # Wait for the next scheduled task
+            schedule.run_pending()
+            time.sleep(1)
+
+# Example usage for host1
+host_daemon = HostDaemon("host1", pidfile="/path/to/pidfile.pid")
+host_daemon.start()
+
+```
+
+```python
+import psutil
+
+def is_process_running(process_name):
+    """
+    Check if a process with the given name is running.
+
+    Args:
+        process_name (str): The name of the process to check.
+
+    Returns:
+        bool: True if the process is running, False otherwise.
+    """
+    try:
+        # Iterate over all running processes
+        for process in psutil.process_iter(attrs=['name']):
+            # Check if process name matches
+            if process_name in process.info['name']:
+                return True
+        return False
+    except Exception as e:
+        logging.error(f"Error checking process: {e}")
+        return False
+
+# Example usage
+if is_process_running('testprocess1'):
+    print('Process is running')
+else:
+    print('Process is not running')
+
+```
+
+
+```python
+import psutil
+import pytest
+
+# Assuming the function is_process_running is defined in a module named my_module
+from my_module import is_process_running
+
+class TestIsProcessRunning:
+    """
+    Test cases for the is_process_running function.
+    """
+
+    def test_process_running(self, monkeypatch):
+        """
+        Test case for when the process is running.
+        """
+        # Mocking the process_iter function to return a process named 'testprocess1'
+        def mock_process_iter(attrs=None):
+            class Process:
+                info = {'name': 'testprocess1'}
+            yield Process()
+        
+        monkeypatch.setattr(psutil, 'process_iter', mock_process_iter)
+        
+        assert is_process_running('testprocess1') == True
+
+    def test_process_not_running(self, monkeypatch):
+        """
+        Test case for when the process is not running.
+        """
+        # Mocking the process_iter function to return a process with a different name
+        def mock_process_iter(attrs=None):
+            class Process:
+                info = {'name': 'otherprocess'}
+            yield Process()
+
+        monkeypatch.setattr(psutil, 'process_iter', mock_process_iter)
+        
+        assert is_process_running('testprocess1') == False
+
+    def test_empty_process_list(self, monkeypatch):
+        """
+        Test case for when no processes are running.
+        """
+        # Mocking the process_iter function to return an empty iterator
+        def mock_process_iter(attrs=None):
+            return iter([])
+
+        monkeypatch.setattr(psutil, 'process_iter', mock_process_iter)
+        
+        assert is_process_running('testprocess1') == False
+
+```
+
+```python
 class DummyDaemon(Daemon):
     """
     A Daemon subclass that sleeps for a specified duration when it's started.
