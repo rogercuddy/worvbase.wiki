@@ -16,6 +16,9 @@ def filter_data(data: Dict[str, Dict[str, Any]], filter_fields: Dict[str, Any]) 
     Returns:
         Dict[str, Any]: The internal dictionaries that match the filtering criteria.
     """
+    if not filter_fields:
+        return data
+
     filtered_data = {}
     for key, value_dict in data.items():
         if all(value_dict.get(field, None) == value for field, value in filter_fields.items()):
