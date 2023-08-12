@@ -1,63 +1,72 @@
+- [Filter Dictionary](#FilterDictionary)
+- [Filter Test Cases](#FilterTestCases)
 
+## FilterDictionary
 ```python
-import cx_Oracle
+from typing import Dict, Any
 
-def copy_table(source_username: str, source_password: str, destination_username: str, 
-               destination_password: str, table_name: str) -> None:
+def filter_data(data: Dict[str, Dict[str, Any]], filter_fields: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """
-    This function copies a table and its data from one Oracle database instance to another.
+    Filters the given data based on the provided field names and values.
 
     Args:
-    source_username (str): Username for source database.
-    source_password (str): Password for source database.
-    destination_username (str): Username for destination database.
-    destination_password (str): Password for destination database.
-    table_name (str): Name of the table to copy.
+        data (Dict[str, Dict[str, Any]]): The input data to be filtered.
+        filter_fields (Dict[str, Any]): The dictionary containing field names and values to filter by.
 
     Returns:
-    None
+        Dict[str, Any]: The internal dictionaries that match the filtering criteria.
     """
+    filtered_data = {}
+    for key, value_dict in data.items():
+        if all(value_dict.get(field, None) == value for field, value in filter_fields.items()):
+            filtered_data.update(value_dict)
 
-    # Create connection string for source and destination database
-    source_dsn = cx_Oracle.makedsn('TESTP', '1521', service_name='TESTP')
-    destination_dsn = cx_Oracle.makedsn('TESTU', '1521', service_name='TESTU')
+    return filtered_data
+```
 
-    # Connect to source database
-    source_conn = cx_Oracle.connect(user=source_username, password=source_password, dsn=source_dsn)
-    source_cursor = source_conn.cursor()
+## FilterTestCases
+```python
+import pytest
 
-    # Query column names and types
-    source_cursor.execute(f"SELECT COLUMN_NAME, DATA_TYPE FROM USER_TAB_COLUMNS WHERE TABLE_NAME = '{table_name}'")
-    columns = source_cursor.fetchall()
+class TestFilterData:
+    """
+    Test cases for the filter_data function
+    """
+    data = {
+        "dictionary1": {"field1": "value1_1", "field2": "value1_2", "field3": "value1_3"},
+        "dictionary2": {"field1": "value2_1", "field2": "value2_2", "field3": "value2_3"},
+        "dictionary3": {"field1": "value3_1", "field2": "value3_2", "field3": "value3_3"}
+    }
 
-    # Query entire table
-    source_cursor.execute(f"SELECT * FROM {table_name}")
-    rows = source_cursor.fetchall()
+    def test_filter_by_existing_fields(self):
+        """
+        Test filtering by existing fields and values
+        """
+        filter_fields = {"field1": "value2_1", "field2": "value2_2"}
+        result = filter_data(self.data, filter_fields)
+        assert result == {"field1": "value2_1", "field2": "value2_2", "field3": "value2_3"}
 
-    # Connect to destination database
-    destination_conn = cx_Oracle.connect(user=destination_username, password=destination_password, dsn=destination_dsn)
-    destination_cursor = destination_conn.cursor()
+    def test_filter_by_non_existing_fields(self):
+        """
+        Test filtering by non-existing fields and values
+        """
+        filter_fields = {"field4": "value2_4"}
+        result = filter_data(self.data, filter_fields)
+        assert result == {}
 
-    # Drop table in destination database if it exists
-    destination_cursor.execute(f"BEGIN EXECUTE IMMEDIATE 'DROP TABLE {table_name}'; EXCEPTION WHEN OTHERS THEN IF SQLCODE != -942 THEN RAISE; END IF; END;")
+    def test_filter_by_mixed_fields(self):
+        """
+        Test filtering by a mix of existing and non-existing fields and values
+        """
+        filter_fields = {"field1": "value2_1", "field4": "value2_4"}
+        result = filter_data(self.data, filter_fields)
+        assert result == {}
 
-    # Recreate table schema in destination database
-    destination_cursor.execute(f"CREATE TABLE {table_name} ({', '.join([f'{name} {type}' for name, type in columns])})")
-
-    # Insert data into new table
-    for row in rows:
-        # Create insertion query
-        query = f"INSERT INTO {table_name} VALUES ({', '.join([':' + str(i + 1) for i in range(len(row))])})"
-        destination_cursor.execute(query, row)
-
-    # Grant select privileges to 'TEAMU'
-    destination_cursor.execute(f"GRANT SELECT ON {table_name} TO TEAMU")
-
-    # Commit changes and close connections
-    destination_conn.commit()
-    source_conn.close()
-    destination_conn.close()
-
-# Call the function
-copy_table('source_username', 'source_password', 'destination_username', 'destination_password', 'table_name')
+    def test_filter_by_empty_fields(self):
+        """
+        Test filtering by an empty filter_fields dictionary
+        """
+        filter_fields = {}
+        result = filter_data(self.data, filter_fields)
+        assert result == {}
 ```
