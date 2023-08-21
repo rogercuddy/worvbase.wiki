@@ -1,8 +1,11 @@
-- [SSH Remote Start](#SSHRemoteStart)
-- [Tenative tests](#TenativeSRTTest)
-- [Common Signals](#CommonSignals)
-- [Filter Dictionary](#FilterDictionary)
-- [Filter Test Cases](#FilterTestCases)
+- [SSH Remote Start](#sshremotestart)
+- [Tenative tests](#tenativesrttest)
+- [Is Dir Writable](#isdirectorywritable)
+- [Dir Writable Tests](#dirwritetests)
+- [Common Signals](#commonsignals)
+- [Filter Dictionary](#filterdictionary)
+- [Filter Test Cases](#filtertestcases)
+
 
 ## SSHRemoteStart
 ```python
@@ -111,6 +114,60 @@ def test_connection_error():
 
 ```
 
+## IsDirectoryWritable
+```python
+from pathlib import Path
+
+def is_directory_writable(directory_path: str) -> bool:
+    """
+    Verify if the given directory exists and is writable.
+
+    Args:
+        directory_path (str): The path to the directory to test.
+
+    Returns:
+        bool: True if the directory exists and is writable, False otherwise.
+    """
+    directory = Path(directory_path)
+    if directory.is_dir() and directory.exists() and (directory.stat().st_mode & 0o200):
+        return True
+    return False
+
+# Example usage
+directory_path = "/path/to/directory"
+result = is_directory_writable(directory_path)
+print(f"The directory {directory_path} is writable: {result}")
+
+```
+
+## DirWriteTests
+```python
+import pytest
+import tempfile
+import os
+from pathlib import Path
+
+def test_directory_writable():
+    with tempfile.TemporaryDirectory() as tmpdirname:
+        # Ensure the directory is writable
+        assert is_directory_writable(tmpdirname) == True, "Expected directory to be writable"
+
+def test_directory_not_writable():
+    with tempfile.TemporaryDirectory() as tmpdirname:
+        # Change permissions to make the directory non-writable
+        os.chmod(tmpdirname, 0o555)
+        assert is_directory_writable(tmpdirname) == False, "Expected directory to be non-writable"
+
+def test_directory_not_exist():
+    non_existent_path = "/path/to/non/existent/directory"
+    assert is_directory_writable(non_existent_path) == False, "Expected directory to not exist"
+
+def test_not_a_directory():
+    # Create a temporary file instead of a directory
+    with tempfile.NamedTemporaryFile() as tmpfile:
+        assert is_directory_writable(tmpfile.name) == False, "Expected path to not be a directory"
+
+```
 
 ## CommonSignals
 Handling signals in a daemon process is essential for managing its lifecycle and responding to system or user-initiated events. Here's a list of common signals that a daemon might want to catch and handle, along with an explanation of what they generally represent:
