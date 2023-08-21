@@ -1,7 +1,116 @@
-
+- [SSH Remote Start](#SSHRemoteStart)
+- [Tenative tests](#TenativeSRTTest)
 - [Common Signals](#CommonSignals)
 - [Filter Dictionary](#FilterDictionary)
 - [Filter Test Cases](#FilterTestCases)
+
+## SSHRemoteStart
+```python
+import paramiko
+
+def check_and_start_remote_program(remote_host, username):
+    """
+    Connect to a remote host using SSH, check if a program named 'test1program' is running,
+    and start it if not.
+
+    Args:
+        remote_host (str): The hostname or IP address of the remote host.
+        username (str): The username for SSH authentication.
+
+    Returns:
+        int: Exit code 0 if the program was already running, 7 if it had to start the program, or other exit codes for errors.
+    """
+
+    command = """
+      source ~/.profile;
+      if pgrep -x 'test1program' > /dev/null; then
+        echo 'test1program is already running';
+        exit 0;
+      else
+        echo 'Starting test1program...';
+        /path1/path2/test1program &;
+        exit 7;
+      fi
+    """
+
+    # Set up SSH client
+    ssh_client = paramiko.SSHClient()
+    ssh_client.load_system_host_keys()
+    ssh_client.set_missing_host_key_policy(paramiko.WarningPolicy())
+
+    try:
+        # Connect to the remote host
+        ssh_client.connect(remote_host, username=username)
+
+        # Execute the command
+        stdin, stdout, stderr = ssh_client.exec_command(command)
+        exit_code = stdout.channel.recv_exit_status()
+
+        # Return appropriate exit code
+        if exit_code == 0:
+            print("Remote program was already running.")
+            return 0
+        elif exit_code == 7:
+            print("Had to start the remote program.")
+            return 7
+        else:
+            print(f"An error occurred (exit code {exit_code}).")
+            return exit_code
+
+    except Exception as e:
+        print(f"An error occurred: {str(e)}")
+        return 1
+    finally:
+        ssh_client.close()
+
+# Example usage
+remote_host = "host2"
+username = "username"
+exit_code = check_and_start_remote_program(remote_host, username)
+
+```
+
+## TenativeSRTTest
+```python
+import pytest
+from unittest.mock import patch, MagicMock
+
+def test_already_running():
+    with patch('paramiko.SSHClient') as MockSSHClient:
+        client_instance = MockSSHClient.return_value
+        client_instance.exec_command.return_value = (None, MagicMock(recv_exit_status=lambda: 0), None)
+
+        result = check_and_start_remote_program('host2', 'username')
+        assert result == 0, "Expected exit code 0 when the program is already running"
+
+
+def test_start_program():
+    with patch('paramiko.SSHClient') as MockSSHClient:
+        client_instance = MockSSHClient.return_value
+        client_instance.exec_command.return_value = (None, MagicMock(recv_exit_status=lambda: 7), None)
+
+        result = check_and_start_remote_program('host2', 'username')
+        assert result == 7, "Expected exit code 7 when the program had to be started"
+
+
+def test_error_exit_code():
+    with patch('paramiko.SSHClient') as MockSSHClient:
+        client_instance = MockSSHClient.return_value
+        client_instance.exec_command.return_value = (None, MagicMock(recv_exit_status=lambda: 5), None)
+
+        result = check_and_start_remote_program('host2', 'username')
+        assert result == 5, "Expected exit code 5 when an error occurred"
+
+
+def test_connection_error():
+    with patch('paramiko.SSHClient') as MockSSHClient:
+        MockSSHClient.return_value.connect.side_effect = Exception("Connection error")
+
+        result = check_and_start_remote_program('host2', 'username')
+        assert result == 1, "Expected exit code 1 when a connection error occurred"
+
+```
+
 
 ## CommonSignals
 Handling signals in a daemon process is essential for managing its lifecycle and responding to system or user-initiated events. Here's a list of common signals that a daemon might want to catch and handle, along with an explanation of what they generally represent:
