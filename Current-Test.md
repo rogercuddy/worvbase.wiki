@@ -1,5 +1,6 @@
 - [SSH Remote Start](#sshremotestart)
 - [Tenative tests](#tenativesrttest)
+- [Is container](#checkcontainer)
 - [Is Dir Writable](#isdirectorywritable)
 - [Dir Writable Tests](#dirwritetests)
 - [Common Signals](#commonsignals)
@@ -112,6 +113,49 @@ def test_connection_error():
         result = check_and_start_remote_program('host2', 'username')
         assert result == 1, "Expected exit code 1 when a connection error occurred"
 
+```
+
+## CheckContainer
+```python
+import os
+import pathlib
+import requests
+
+def is_openshift_container():
+  # Check OpenShift specific env var
+  if 'OPENSHIFT_NAMESPACE' in os.environ:
+    return True
+
+  # Check OpenShift API endpoint
+  try:
+    response = requests.get("https://openshift.default.svc/.well-known/oauth-authorization-server")
+    if response.status_code == 200:
+      return True
+  except requests.exceptions.RequestException:
+    pass
+  
+  # Fallback to generic container check
+  container_clues = [
+    '/.dockerenv',
+    '/run/.containerenv', 
+  ]
+
+  for path in container_clues:
+    if pathlib.Path(path).exists():
+      return True
+
+  with open('/proc/self/cgroup', 'r') as f:
+    lines = f.readlines()
+    if 'docker' in lines[0] or 'kubepods' in lines[0]:
+      return True
+
+  return False
+
+if __name__ == '__main__':
+  if is_openshift_container():
+    print("Running on OpenShift")
+  else:
+    print("Not running on OpenShift")
 ```
 
 ## IsDirectoryWritable
