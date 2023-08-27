@@ -8,6 +8,7 @@
 - [Filter Test Cases](#filtertestcases)
 - [Revised Filter](#revisedfilter)
 - [Revised Filter Tests](#revisedfiltertests)
+- [Reids Codes](#rediscodes)
 
 ## SSHRemoteStart
 ```python
@@ -524,3 +525,57 @@ class TestFilterData:
         result = filter_data(self.data, filter_fields)
         assert result == {"dictionary3": {"field1": "value3_1", "field2": ["value3_2", "value3_2a"]}}
 ```
+
+## RedisCodes
+```python
+import redis
+from redis.exceptions import ConnectionError, TimeoutError, RedisError
+
+def ping_redis(host: str, port: int, db: int = 0) -> bool:
+    """
+    Attempt to issue a PING command to a Redis server.
+    
+    Args:
+        host (str): The hostname of the Redis server.
+        port (int): The port number to connect to.
+        db (int, optional): The Redis database to select. Defaults to 0.
+        
+    Returns:
+        bool: True if the PING command is successful, False otherwise.
+    """
+    try:
+        # Initialize the Redis client
+        client = redis.Redis(host=host, port=port, db=db)
+        
+        # Attempt to ping the Redis server
+        return client.ping()
+    except (ConnectionError, TimeoutError, RedisError):
+        # Handle all appropriate exceptions
+        return False
+
+# Test cases using pytest with mocker
+import pytest
+
+@pytest.mark.parametrize("host, port, mock_ping_result, expected", [
+    ("localhost", 6379, True, True),
+    ("localhost", 9999, False, False),
+    ("invalid_host", 6379, False, False)
+])
+def test_ping_redis_with_pytest_mock(mocker, host, port, mock_ping_result, expected):
+    """
+    Test the ping_redis function with mocked Redis endpoint using pytest's mocker.
+    
+    Args:
+        mocker: pytest's mocker fixture
+        host (str): The hostname of the Redis server.
+        port (int): The port number to connect to.
+        mock_ping_result (bool): Mocked result for the Redis ping() method.
+        expected (bool): Expected result of the function.
+    """
+    mock_redis = mocker.patch("redis.Redis")
+    mock_instance = mock_redis.return_value
+    mock_instance.ping.return_value = mock_ping_result
+
+    assert ping_redis(host, port) == expected
+```
+
