@@ -6,7 +6,8 @@
 - [Common Signals](#commonsignals)
 - [Filter Dictionary](#filterdictionary)
 - [Filter Test Cases](#filtertestcases)
-
+- [Revised Filter](#revisedfilter)
+- [Revised Filter Tests](#revisedfiltertests)
 
 ## SSHRemoteStart
 ```python
@@ -396,4 +397,130 @@ class TestFilterData:
         filter_fields = {}
         result = filter_data(self.data, filter_fields)
         assert result == {}
+```
+
+## RevisedFilter
+```python
+from typing import Dict, Any, Union, List
+
+def filter_data(data: Dict[str, Dict[str, Any]], filter_fields: Dict[str, Union[str, List[str]]]) -> Dict[str, Dict[str, Any]]:
+    """
+    Filters the given data based on the provided field names and values.
+    
+    Args:
+        data (Dict[str, Dict[str, Any]]): The input data to be filtered.
+        filter_fields (Dict[str, Union[str, List[str]]]): The dictionary containing field names and values to filter by.
+        
+    Returns:
+        Dict[str, Dict[str, Any]]: The dictionaries that match the filtering criteria.
+    """
+    filtered_data = {}
+    for key, value_dict in data.items():
+        match = True
+        for field, filter_value in filter_fields.items():
+            data_value = value_dict.get(field, None)
+            if isinstance(filter_value, str) and isinstance(data_value, list):
+                # If any value in the data list matches the filter, continue checking other fields
+                if not any(item == filter_value for item in data_value):
+                    match = False
+                    break
+            else:
+                if data_value != filter_value:
+                    match = False
+                    break
+
+        if match:
+            filtered_data[key] = value_dict
+
+    return filtered_data
+```
+
+## RevisedFilterTests
+```python
+import pytest
+
+# Define the filter_data function for testing
+from typing import Dict, Any, Union, List
+
+def filter_data(data: Dict[str, Dict[str, Any]], filter_fields: Dict[str, Union[str, List[str]]]) -> Dict[str, Dict[str, Any]]:
+    """
+    Filters the given data based on the provided field names and values.
+    
+    Args:
+        data (Dict[str, Dict[str, Any]]): The input data to be filtered.
+        filter_fields (Dict[str, Union[str, List[str]]]): The dictionary containing field names and values to filter by.
+        
+    Returns:
+        Dict[str, Dict[str, Any]]: The dictionaries that match the filtering criteria.
+    """
+    filtered_data = {}
+    for key, value_dict in data.items():
+        match = True
+        for field, filter_value in filter_fields.items():
+            data_value = value_dict.get(field, None)
+            if isinstance(filter_value, str) and isinstance(data_value, list):
+                # If any value in the data list matches the filter, continue checking other fields
+                if not any(item == filter_value for item in data_value):
+                    match = False
+                    break
+            else:
+                if data_value != filter_value:
+                    match = False
+                    break
+
+        if match:
+            filtered_data[key] = value_dict
+
+    return filtered_data
+
+# Define the test class
+class TestFilterData:
+    """
+    Test cases for the filter_data function with enhanced filtering on list values.
+    """
+    data = {
+        "dictionary1": {"field1": "value1_1", "field2": ["value1_2", "value1_2a"]},
+        "dictionary2": {"field1": "value2_1", "field2": ["value2_2", "value2_2a"]},
+        "dictionary3": {"field1": "value3_1", "field2": ["value3_2", "value3_2a"]}
+    }
+
+    def test_filter_by_existing_fields(self):
+        """
+        Test filtering by existing fields and values.
+        """
+        filter_fields = {"field1": "value2_1", "field2": "value2_2"}
+        result = filter_data(self.data, filter_fields)
+        assert result == {"dictionary2": {"field1": "value2_1", "field2": ["value2_2", "value2_2a"]}}
+
+    def test_filter_by_non_existing_fields(self):
+        """
+        Test filtering by non-existing fields and values.
+        """
+        filter_fields = {"field4": "value2_4"}
+        result = filter_data(self.data, filter_fields)
+        assert result == {}
+
+    def test_filter_by_mixed_fields(self):
+        """
+        Test filtering by a mix of existing and non-existing fields and values.
+        """
+        filter_fields = {"field1": "value2_1", "field4": "value2_4"}
+        result = filter_data(self.data, filter_fields)
+        assert result == {}
+
+    def test_filter_by_empty_fields(self):
+        """
+        Test filtering by an empty filter_fields dictionary.
+        """
+        filter_fields = {}
+        result = filter_data(self.data, filter_fields)
+        assert result == self.data
+
+    def test_filter_by_list_value(self):
+        """
+        Test filtering by a field that contains a list value in the data.
+        """
+        filter_fields = {"field2": "value3_2"}
+        result = filter_data(self.data, filter_fields)
+        assert result == {"dictionary3": {"field1": "value3_1", "field2": ["value3_2", "value3_2a"]}}
 ```
