@@ -9,6 +9,7 @@
 - [Revised Filter](#revisedfilter)
 - [Revised Filter Tests](#revisedfiltertests)
 - [Reids Codes](#rediscodes)
+- [Compare Dicts](#comparedicts)
 
 ## SSHRemoteStart
 ```python
@@ -579,3 +580,60 @@ def test_ping_redis_with_pytest_mock(mocker, host, port, mock_ping_result, expec
     assert ping_redis(host, port) == expected
 ```
 
+## CompareDicts
+```python
+from typing import Dict, Any, Tuple, List
+
+def compare_dicts(dict1: Dict[Any, Any], dict2: Dict[Any, Any]) -> Tuple[Dict[Any, Any], Dict[Any, Any], Dict[Any, Tuple[Any, Any]]]:
+    """
+    Compare two dictionaries and report the differences.
+    
+    Args:
+        dict1 (Dict[Any, Any]): The first dictionary to compare.
+        dict2 (Dict[Any, Any]): The second dictionary to compare.
+        
+    Returns:
+        Tuple[Dict[Any, Any], Dict[Any, Any], Dict[Any, Tuple[Any, Any]]]: 
+            - The first dictionary contains keys that are only present in dict1.
+            - The second dictionary contains keys that are only present in dict2.
+            - The third dictionary contains keys that are present in both but have different values.
+              The values are represented as a tuple (value_in_dict1, value_in_dict2).
+    """
+    only_in_dict1 = {k: v for k, v in dict1.items() if k not in dict2}
+    only_in_dict2 = {k: v for k, v in dict2.items() if k not in dict1}
+    different_values = {k: (v, dict2[k]) for k, v in dict1.items() if k in dict2 and v != dict2[k]}
+    
+    return only_in_dict1, only_in_dict2, different_values
+
+# Test cases using pytest
+import pytest
+
+@pytest.mark.parametrize("dict1, dict2, only_in_dict1, only_in_dict2, different_values", [
+    ({'a': 1, 'b': 2}, {'a': 1, 'b': 3}, {}, {}, {'b': (2, 3)}),
+    ({'a': 1}, {'b': 1}, {'a': 1}, {'b': 1}, {}),
+    ({}, {}, {}, {}, {}),
+    ({'a': 1, 'b': 2}, {'a': 1, 'b': 2, 'c': 3}, {}, {'c': 3}, {})
+])
+def test_compare_dicts(dict1, dict2, only_in_dict1, only_in_dict2, different_values):
+    """
+    Test the compare_dicts function.
+    
+    Args:
+        dict1 (Dict[Any, Any]): The first dictionary to compare.
+        dict2 (Dict[Any, Any]): The second dictionary to compare.
+        only_in_dict1 (Dict[Any, Any]): Expected keys only in dict1.
+        only_in_dict2 (Dict[Any, Any]): Expected keys only in dict2.
+        different_values (Dict[Any, Tuple[Any, Any]]): Expected keys with different values.
+    """
+    result1, result2, result3 = compare_dicts(dict1, dict2)
+    assert result1 == only_in_dict1
+    assert result2 == only_in_dict2
+    assert result3 == different_values
+
+# Sample run to execute the test cases
+test_compare_dicts({'a': 1, 'b': 2}, {'a': 1, 'b': 3}, {}, {}, {'b': (2, 3)})
+test_compare_dicts({'a': 1}, {'b': 1}, {'a': 1}, {'b': 1}, {})
+test_compare_dicts({}, {}, {}, {}, {})
+test_compare_dicts({'a': 1, 'b': 2}, {'a': 1, 'b': 2, 'c': 3}, {}, {'c': 3}, {})
+
+```
