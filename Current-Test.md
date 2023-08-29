@@ -10,6 +10,7 @@
 - [Revised Filter Tests](#revisedfiltertests)
 - [Reids Codes](#rediscodes)
 - [Compare Dicts](#comparedicts)
+- [Check if on container](#checkifcontainer)
 
 ## SSHRemoteStart
 ```python
@@ -635,5 +636,117 @@ test_compare_dicts({'a': 1, 'b': 2}, {'a': 1, 'b': 3}, {}, {}, {'b': (2, 3)})
 test_compare_dicts({'a': 1}, {'b': 1}, {'a': 1}, {'b': 1}, {})
 test_compare_dicts({}, {}, {}, {}, {})
 test_compare_dicts({'a': 1, 'b': 2}, {'a': 1, 'b': 2, 'c': 3}, {}, {'c': 3}, {})
+
+```
+
+## CheckIfContainer
+```python
+import os
+import pathlib
+import requests
+
+CONTAINER_CLUES = [
+    '/.dockerenv',
+    '/run/.containerenv', 
+]
+
+OPENSHIFT_API_ENDPOINT = "https://openshift.default.svc/.well-known/oauth-authorization-server"
+
+def is_openshift_container() -> bool:
+    """
+    Check if the code is running in an OpenShift container.
+    
+    Returns:
+        bool: True if running in OpenShift, False otherwise.
+    """
+    # Check OpenShift specific env var
+    if 'OPENSHIFT_NAMESPACE' in os.environ:
+        return True
+
+    # Check OpenShift API endpoint
+    try:
+        response = requests.get(OPENSHIFT_API_ENDPOINT)
+        if response.status_code == 200:
+            return True
+    except requests.exceptions.RequestException as e:
+        print(f"Error while checking OpenShift API: {e}")
+
+    return False
+
+def is_generic_container() -> bool:
+    """
+    Check if the code is running in a generic container.
+    
+    Returns:
+        bool: True if running in a generic container, False otherwise.
+    """
+    for path in CONTAINER_CLUES:
+        if pathlib.Path(path).exists():
+            return True
+
+    if pathlib.Path('/proc/self/cgroup').exists():
+        with open('/proc/self/cgroup', 'r') as f:
+            lines = f.readlines()
+            if 'docker' in lines[0] or 'kubepods' in lines[0]:
+                return True
+
+    return False
+
+if __name__ == '__main__':
+    if is_openshift_container():
+        print("Running on OpenShift")
+    elif is_generic_container():
+        print("Running in a generic container")
+    else:
+        print("Not running in a container")
+```
+
+## CheckContainerTests
+```python
+# Importing pytest and mocker for testing
+import pytest
+from unittest.mock import patch
+
+# Function definitions to be tested (for demonstration)
+def is_openshift_container() -> bool:
+    # Simplified function logic
+    return 'OPENSHIFT_NAMESPACE' in os.environ
+
+def is_generic_container() -> bool:
+    # Simplified function logic
+    return pathlib.Path('/.dockerenv').exists()
+
+# Test cases
+@pytest.mark.parametrize("env_vars, expected", [
+    ({'OPENSHIFT_NAMESPACE': 'test'}, True),
+    ({}, False),
+])
+def test_is_openshift_container(mocker, env_vars, expected):
+    """
+    Test the is_openshift_container function with different environment variables.
+
+    Args:
+        mocker: pytest's mocker fixture.
+        env_vars (dict): Environment variables to set.
+        expected (bool): Expected result of the function.
+    """
+    mocker.patch.dict('os.environ', env_vars)
+    assert is_openshift_container() == expected
+
+@pytest.mark.parametrize("file_exists, expected", [
+    (True, True),
+    (False, False),
+])
+def test_is_generic_container(mocker, file_exists, expected):
+    """
+    Test the is_generic_container function with different file existence scenarios.
+
+    Args:
+        mocker: pytest's mocker fixture.
+        file_exists (bool): Whether the container clue file should exist or not.
+        expected (bool): Expected result of the function.
+    """
+    mocker.patch('pathlib.Path.exists', return_value=file_exists)
+    assert is_generic_container() == expected
 
 ```
