@@ -1,4 +1,4 @@
-- [SSH Remote Start](#sshremotestart)
+- [SSH Remote Start](#sshremotestart)  |   [Crypt tools](#crypttools)
 - [Tenative tests](#tenativesrttest)
 - [Is container](#checkcontainer)
 - [Is Dir Writable](#isdirectorywritable)
@@ -748,5 +748,170 @@ def test_is_generic_container(mocker, file_exists, expected):
     """
     mocker.patch('pathlib.Path.exists', return_value=file_exists)
     assert is_generic_container() == expected
+
+```
+
+## CryptTools
+```python
+# Consolidating functions, defaults, and tests into one grouping
+
+# Default RSA keys for demonstration purposes, generated for testing. Replace these in production.
+DEFAULT_PUBLIC_KEY_PEM, DEFAULT_PRIVATE_KEY_PEM = generate_rsa_key_pair()
+
+# Default AES key for demonstration purposes. In a real application, you'd generate this randomly.
+DEFAULT_AES_KEY = os.urandom(32)
+
+
+def encrypt_large_message(message: str, public_key_pem: str = DEFAULT_PUBLIC_KEY_PEM) -> tuple:
+    """
+    Encrypts a large message using RSA for key exchange and AES for message encryption.
+
+    Args:
+        message (str): The message to encrypt.
+        public_key_pem (str, optional): RSA public key in PEM format. Defaults to DEFAULT_PUBLIC_KEY_PEM.
+
+    Returns:
+        tuple: A tuple containing the encrypted message and encrypted AES key.
+    """
+    aes_key = DEFAULT_AES_KEY  # Use the default AES key
+    return _encrypt_large_message_with_aes_key(message, aes_key, public_key_pem)
+
+
+def _encrypt_large_message_with_aes_key(message: str, aes_key: bytes, public_key_pem: str) -> tuple:
+    """
+    Internal function to encrypt a large message given an AES key and RSA public key.
+
+    Args:
+        message (str): The message to encrypt.
+        aes_key (bytes): The AES key for encryption.
+        public_key_pem (str): RSA public key in PEM format.
+
+    Returns:
+        tuple: A tuple containing the encrypted message and encrypted AES key.
+    """
+    # Encrypt the message using AES-GCM
+    iv = os.urandom(12)
+    cipher = Cipher(
+        algorithms.AES(aes_key),
+        modes.GCM(iv),
+        backend=default_backend()
+    )
+    encryptor = cipher.encryptor()
+    padder = padding.PKCS7(128).padder()
+    padded_data = padder.update(message.encode()) + padder.finalize()
+    ciphertext = encryptor.update(padded_data) + encryptor.finalize()
+
+    # Encrypt the AES key using RSA
+    public_key = serialization.load_pem_public_key(public_key_pem.encode(), backend=default_backend())
+    encrypted_aes_key = public_key.encrypt(
+        aes_key,
+        asymmetric.padding.OAEP(
+            mgf=asymmetric.padding.MGF1(algorithm=hashes.SHA256()),
+            algorithm=hashes.SHA256(),
+            label=None
+        )
+    )
+    
+    # Return the encrypted AES key and the (iv + ciphertext + GCM tag)
+    return (encrypted_aes_key, iv + ciphertext + encryptor.tag)
+
+
+def decrypt_large_message(encrypted_aes_key: bytes, encrypted_message: bytes, private_key_pem: str = DEFAULT_PRIVATE_KEY_PEM) -> str:
+    """
+    Decrypts a large message using RSA for key exchange and AES for message decryption.
+
+    Args:
+        encrypted_aes_key (bytes): The encrypted AES key.
+        encrypted_message (bytes): The encrypted message along with IV and GCM tag.
+        private_key_pem (str, optional): RSA private key in PEM format. Defaults to DEFAULT_PRIVATE_KEY_PEM.
+
+    Returns:
+        str: The decrypted message.
+    
+    Raises:
+        InvalidTag: If the decryption fails due to tampering.
+    """
+    aes_key = DEFAULT_AES_KEY  # Use the default AES key
+    return _decrypt_large_message_with_aes_key(encrypted_aes_key, encrypted_message, aes_key, private_key_pem)
+
+
+def _decrypt_large_message_with_aes_key(encrypted_aes_key: bytes, encrypted_message: bytes, aes_key: bytes, private_key_pem: str) -> str:
+    """
+    Internal function to decrypt a large message given an AES key and RSA private key.
+
+    Args:
+        encrypted_aes_key (bytes): The encrypted AES key.
+        encrypted_message (bytes): The encrypted message along with IV and GCM tag.
+        aes_key (bytes): The AES key for decryption.
+        private_key_pem (str): RSA private key in PEM format.
+
+    Returns:
+        str: The decrypted message.
+    
+    Raises:
+        InvalidTag: If the decryption fails due to tampering.
+    """
+    # Load the private key
+    private_key = serialization.load_pem_private_key(private_key_pem.encode(), password=None, backend=default_backend())
+
+    # Decrypt the AES key using RSA
+    decrypted_aes_key = private_key.decrypt(
+        encrypted_aes_key,
+        asymmetric.padding.OAEP(
+            mgf=asymmetric.padding.MGF1(algorithm=hashes.SHA256()),
+            algorithm=hashes.SHA256(),
+            label=None
+        )
+    )
+
+    # Extract IV, ciphertext, and GCM tag from the encrypted message
+    iv = encrypted_message[:12]
+    tag = encrypted_message[-16:]
+    ciphertext = encrypted_message[12:-16]
+
+    # Decrypt the message using AES-GCM
+    cipher = Cipher(
+        algorithms.AES(aes_key),
+        modes.GCM(iv, tag),
+        backend=default_backend()
+    )
+    decryptor = cipher.decryptor()
+    padded_message = decryptor.update(ciphertext) + decryptor.finalize()
+
+    # Remove padding
+    unpadder = padding.PKCS7(128).unpadder()
+    message = unpadder.update(padded_message) + unpadder.finalize()
+
+    return message.decode()
+
+# Test cases using pytest
+class TestEncryptionDecryption:
+    """
+    Test class for testing encryption and decryption functions.
+    """
+    def test_encrypt_decrypt(self):
+        """
+        Test for checking if the decryption is the reverse of encryption.
+        """
+        original_message = "This is a long message for testing encryption and decryption." * 50
+        encrypted_aes_key, encrypted_message = encrypt_large_message(original_message)
+        decrypted_message = decrypt_large_message(encrypted_aes_key, encrypted_message)
+        assert original_message == decrypted_message
+    
+    def test_invalid_tag(self):
+        """
+        Test for checking the handling of tampered ciphertext or tag.
+        """
+        original_message = "This is another long message for testing encryption and decryption." * 50
+        encrypted_aes_key, encrypted_message = encrypt_large_message(original_message)
+        
+        # Tamper with the ciphertext
+        tampered_encrypted_message = encrypted_message[:-20] + b'00' + encrypted_message[-18:]
+        
+        with pytest.raises(InvalidTag):
+            decrypt_large_message(encrypted_aes_key, tampered_encrypted_message)
+
+# Run the tests
+pytest.main(["-v", "-s"])
 
 ```
