@@ -1,4 +1,60 @@
-[Process AK file](#processak)
+[Cleanup BB](#clanupbb)  
+[Process AK file](#processak)  
+
+## CleanupBB
+```bash
+#!/bin/bash
+
+# Switch to the develop branch and make sure it's up to date
+git checkout develop
+git pull
+
+# Fetch all remote branches
+git fetch --all --prune
+
+# Create a shell script to store delete commands
+delete_script="delete_branches.sh"
+echo "#!/bin/bash" > $delete_script
+chmod +x $delete_script
+
+# Find both local and remote branches that are already merged into develop
+merged_branches=$(git for-each-ref --format '%(refname:short)' refs/heads/ refs/remotes/ | while read branch; do git merge-base --is-ancestor $branch develop && echo $branch; done)
+
+# Filter out branches that have not had any new commits in the last 90 days
+for branch in $merged_branches; do
+  # Skip develop branch
+  if [[ "$branch" == "develop" || "$branch" == "origin/develop" ]]; then
+    continue
+  fi
+  
+  # Get the date of the last commit in ISO 8601 format
+  last_commit_date=$(git show -s --format="%ci" $branch)
+
+  # Convert the last commit date to Unix timestamp
+  last_commit_timestamp=$(date -j -f "%Y-%m-%d %H:%M:%S %z" "$last_commit_date" "+%s")
+
+  # Get the current date in Unix timestamp
+  current_timestamp=$(date +%s)
+
+  # Calculate the age of the last commit in days
+  age_in_days=$(( (current_timestamp - last_commit_timestamp) / 86400 ))
+
+  if [ $age_in_days -ge 90 ]; then
+    echo "Stale and merged branch: $branch"
+
+    # Add remote branch delete command to script if it's a remote branch
+    if [[ "$branch" == origin/* ]]; then
+      remote_branch=${branch#origin/}
+      echo "git push --delete origin $remote_branch" >> $delete_script
+    fi
+
+    # Add local branch delete command to script
+    echo "git branch -d ${branch#origin/}" >> $delete_script
+  fi
+done
+
+echo "Delete commands written to $delete_script. Review the script before executing."
+```
 
 ## ProcessAK
 ```bash
