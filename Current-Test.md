@@ -12,6 +12,7 @@
 - [Reids Codes](#rediscodes)
 - [Compare Dicts](#comparedicts)
 - [Check if on container](#checkifcontainer)
+- [Handle Request Chain Of Responsibility](#handlerequest)
 
 ## ChainOfResponsibility
 ```python
@@ -893,5 +894,69 @@ encrypted_message = encrypt_string_with_aes(original_message)
 decrypted_message = decrypt_string_with_aes(encrypted_message)
 
 assert original_message == decrypted_message
+
+```
+
+## HandleRequest
+```python
+from abc import ABC, abstractmethod
+
+class Handler(ABC):
+    """Abstract Handler in the Chain of Responsibility."""
+    
+    def __init__(self, next_handler=None):
+        self.next_handler = next_handler
+
+    @abstractmethod
+    def handle_request(self, variable_name: str):
+        pass
+
+class MemoryCacheHandler(Handler):
+    """Handler for Memory Cache."""
+    
+    memory_cache = {'x': 1, 'y': 2}  # Sample cache for demonstration
+    
+    def handle_request(self, variable_name: str):
+        value = self.memory_cache.get(variable_name)
+        if value is not None:
+            return value
+        if self.next_handler:
+            return self.next_handler.handle_request(variable_name)
+
+class RedisHandler(Handler):
+    """Handler for Redis Cache."""
+    
+    redis_cache = {'z': 3}  # Sample cache for demonstration
+    
+    def handle_request(self, variable_name: str):
+        value = self.redis_cache.get(variable_name)
+        if value is not None:
+            return value
+        if self.next_handler:
+            return self.next_handler.handle_request(variable_name)
+
+class FileSystemHandler(Handler):
+    """Handler for File System."""
+    
+    file_system = {'a': 4}  # Sample file system for demonstration
+    
+    def handle_request(self, variable_name: str):
+        value = self.file_system.get(variable_name)
+        if value is not None:
+            return value
+        return "Variable not found"
+
+# Create handlers
+memory_handler = MemoryCacheHandler()
+redis_handler = RedisHandler()
+file_handler = FileSystemHandler()
+
+# Set the chain of responsibility
+memory_handler.next_handler = redis_handler
+redis_handler.next_handler = file_handler
+
+# Handle the request
+result = memory_handler.handle_request('a')
+print("Result:", result)
 
 ```
