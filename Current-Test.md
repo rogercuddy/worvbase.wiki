@@ -958,5 +958,28 @@ redis_handler.next_handler = file_handler
 # Handle the request
 result = memory_handler.handle_request('a')
 print("Result:", result)
-
 ```
+
+```python 
+import re
+
+def validate_email(email: str) -> bool:
+    """
+    Validates an email address syntactically using a regular expression.
+
+    Args:
+        email (str): The email address to validate.
+
+    Returns:
+        bool: True if the email address is valid, False otherwise.
+    """
+    pattern = r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$"
+    return bool(re.match(pattern, email))
+
+# Test cases to validate the function
+assert validate_email("example@example.com") == True
+assert validate_email("example.name+regex@gmail.com") == True
+assert validate_email("example") == False
+assert validate_email("example@.com") == False
+```
+
