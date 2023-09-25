@@ -13,6 +13,7 @@
 - [Compare Dicts](#comparedicts)
 - [Check if on container](#checkifcontainer)
 - [Handle Request Chain Of Responsibility](#handlerequest)
+- [TNSPING 2 TNSNAMES](#tnsparse)
 
 ## ChainOfResponsibility
 ```python
@@ -982,4 +983,57 @@ assert validate_email("example.name+regex@gmail.com") == True
 assert validate_email("example") == False
 assert validate_email("example@.com") == False
 ```
+## TnsParse
+```python
+import re
+import argparse
 
+def tnsping_to_tnsnames(tnsping_output: str, alias: str) -> str:
+    """
+    Translates the output of a tnsping command into the format needed for tnsnames.ora.
+
+    Args:
+        tnsping_output (str): The output string from a tnsping command.
+        alias (str): The alias to use for the database connection in tnsnames.ora.
+
+    Returns:
+        str: A string in tnsnames.ora format.
+    """
+    
+    hostname_pattern = r"HOST\s*=\s*([\w\.-]+)"
+    port_pattern = r"PORT\s*=\s*(\d+)"
+    service_name_pattern = r"SERVICE_NAME\s*=\s*([\w\.-]+)"
+    
+    hostname = re.search(hostname_pattern, tnsping_output)
+    port = re.search(port_pattern, tnsping_output)
+    service_name = re.search(service_name_pattern, tnsping_output)
+    
+    if not (hostname and port and service_name):
+        raise ValueError("Essential information (hostname, port, service name) could not be extracted from tnsping output.")
+    
+    tnsnames_entry = f"""{alias} =
+  (DESCRIPTION =
+    (ADDRESS_LIST =
+      (ADDRESS = (PROTOCOL = TCP)(HOST = {hostname.group(1)})(PORT = {port.group(1)}))
+    )
+    (CONNECT_DATA =
+      (SERVICE_NAME = {service_name.group(1)})
+    )
+  )"""
+
+    return tnsnames_entry
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Convert tnsping output to tnsnames.ora format.')
+    parser.add_argument('alias', type=str, help='Database alias for tnsnames.ora entry.')
+    parser.add_argument('tnsping_output', type=str, help='Sample tnsping output string.')
+
+    args = parser.parse_args()
+
+    try:
+        tnsnames_entry = tnsping_to_tnsnames(args.tnsping_output, args.alias)
+        print(tnsnames_entry)
+    except ValueError as e:
+        print(f"An error occurred: {e}")
+
+```
