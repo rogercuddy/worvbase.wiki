@@ -1,5 +1,5 @@
 [Convert Bytes](#convertbytes)  
-[Edit remote akeys](#editremoteakeys)  
+[Edit remote akeys](#remotee)  
 
 ## Convert Bytes
 ```python
@@ -68,10 +68,9 @@ class TestBytesToHumanReadable:
         """Test the behavior when negative bytes are passed."""
         with pytest.raises(ValueError):
             bytes_to_human_readable(-1)
-
 ```
 
-## Edit remote akeys
+## RemoteE
 ```python
 import os
 import paramiko
