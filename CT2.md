@@ -1,4 +1,5 @@
-[Convert Bytes](#convertbytes)
+[Convert Bytes](#convertbytes)  
+[Edit remote akeys](#editremoteakeys)  
 
 ## Convert Bytes
 ```python
@@ -68,5 +69,74 @@ class TestBytesToHumanReadable:
         with pytest.raises(ValueError):
             bytes_to_human_readable(-1)
 
+```
+
+## Edit remote akeys
+```python
+import os
+import paramiko
+
+def manage_authorized_keys(servers: list, user_ids: list, private_key_path="~/.ssh/mykey_rsa", dry_run=False):
+    """
+    Edit authorized_keys files on multiple servers for multiple users.
+
+    Args:
+        servers (list): List of server IPs or hostnames.
+        user_ids (list): List of user IDs.
+        private_key_path (str, optional): Path to the private SSH key. Defaults to "~/.ssh/mykey_rsa".
+        dry_run (bool, optional): If True, print the modified files instead of uploading them. Defaults to False.
+
+    Raises:
+        Exception: Various exceptions can be raised based on SSH/SFTP connection issues.
+    """
+    # Resolving tilde in the private key path
+    private_key_path = os.path.expanduser(private_key_path)
+
+    # Create an SSH key object from a private key file
+    mykey = paramiko.RSAKey(filename=private_key_path)
+
+    for server in servers:
+        for user_id in user_ids:
+            # Create an SSH client instance
+            ssh_client = paramiko.SSHClient()
+            ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            
+            # Connect to the server
+            ssh_client.connect(hostname=server, username=user_id, pkey=mykey)
+
+            # Create an SFTP client instance connected to the SSH client
+            sftp_client = ssh_client.open_sftp()
+
+            # Define file paths
+            remote_file_path = f"/home/{user_id}/.ssh/authorized_keys"
+            local_file_path = f"authorized_keys_{server}_{user_id}"
+
+            # Download the file
+            sftp_client.get(remote_file_path, local_file_path)
+
+            # Edit the file locally
+            modified_lines = []
+            with open(local_file_path, "r+") as file:
+                lines = file.readlines()
+                file.seek(0)
+                file.truncate()
+                for index, line in enumerate(lines, 1):
+                    new_line = f'command="/home/{user_id}/bin/record_usage {index}" {line}'
+                    modified_lines.append(new_line)
+                    file.write(new_line)
+
+            # If dry_run is True, print the modified content to the console
+            if dry_run:
+                print(f"Modified content for {user_id}@{server}:\n{''.join(modified_lines)}")
+            else:
+                # Upload the edited file back to its original location
+                sftp_client.put(local_file_path, remote_file_path)
+
+                # Upload the edited file to /tmp
+                sftp_client.put(local_file_path, f"/tmp/authorized_keys_{user_id}")
+
+            # Close SFTP and SSH connections
+            sftp_client.close()
+            ssh_client.close()
 ```
 
