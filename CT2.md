@@ -1,5 +1,6 @@
 [Convert Bytes](#convertbytes)  
 [Edit remote akeys](#remotee)  
+[IP from DNS](#ipfromdns)
 
 ## Convert Bytes
 ```python
@@ -137,5 +138,84 @@ def manage_authorized_keys(servers: list, user_ids: list, private_key_path="~/.s
             # Close SFTP and SSH connections
             sftp_client.close()
             ssh_client.close()
+```
+
+## IPFromDNS
+```python
+from typing import List, Dict
+import socket
+
+def get_ips_from_dns(dns_names: List[str]) -> Dict[str, str]:
+    """
+    Retrieve the IP addresses for a list of DNS names.
+
+    This function takes a list of DNS names and returns a dictionary mapping each
+    DNS name to its corresponding IP address. If the DNS name cannot be resolved,
+    the IP address will be set to None.
+
+    Args:
+        dns_names (List[str]): List of DNS names to resolve.
+
+    Returns:
+        Dict[str, str]: Dictionary mapping DNS names to IP addresses.
+
+    Raises:
+        ValueError: If the input is not a list.
+    """
+    if not isinstance(dns_names, list):
+        raise ValueError("Input must be a list")
+
+    ip_dict = {}
+    for dns_name in dns_names:
+        try:
+            ip_address = socket.gethostbyname(dns_name)
+            ip_dict[dns_name] = ip_address
+        except socket.gaierror:
+            ip_dict[dns_name] = None
+
+    return ip_dict
+
+
+import pytest
+from unittest.mock import patch
+from your_module import get_ips_from_dns  # Replace with your actual import
+
+class TestGetIpsFromDns:
+    """Test cases for the get_ips_from_dns function."""
+
+    @patch('socket.gethostbyname')
+    def test_valid_dns(self, mock_gethostbyname):
+        """Test with valid DNS names."""
+        mock_gethostbyname.side_effect = ["8.8.8.8", "8.8.4.4"]
+        result = get_ips_from_dns(["google.com", "yahoo.com"])
+        assert set(result.keys()) == {"google.com", "yahoo.com"}
+        assert all(ip is not None for ip in result.values())
+
+    @patch('socket.gethostbyname')
+    def test_invalid_dns(self, mock_gethostbyname):
+        """Test with invalid DNS names."""
+        mock_gethostbyname.side_effect = socket.gaierror
+        result = get_ips_from_dns(["invalid.name", "another.invalid"])
+        assert set(result.keys()) == {"invalid.name", "another.invalid"}
+        assert all(ip is None for ip in result.values())
+
+    @patch('socket.gethostbyname')
+    def test_mixed_dns(self, mock_gethostbyname):
+        """Test with a mix of valid and invalid DNS names."""
+        mock_gethostbyname.side_effect = ["8.8.8.8", socket.gaierror]
+        result = get_ips_from_dns(["google.com", "invalid.name"])
+        assert set(result.keys()) == {"google.com", "invalid.name"}
+        assert result["google.com"] is not None
+        assert result["invalid.name"] is None
+
+    def test_empty_list(self):
+        """Test with an empty list."""
+        result = get_ips_from_dns([])
+        assert result == {}
+
+    def test_invalid_input_type(self):
+        """Test with invalid input type."""
+        with pytest.raises(ValueError):
+            get_ips_from_dns("not_a_list")
 ```
 
