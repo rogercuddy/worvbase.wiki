@@ -1,6 +1,7 @@
 [Convert Bytes](#convertbytes)  
 [Edit remote akeys](#remotee)  
-[IP from DNS](#ipfromdns)
+[IP from DNS](#ipfromdns)  
+[Ensure Fle Exists](#ensurefile)
 
 ## Convert Bytes
 ```python
@@ -219,3 +220,94 @@ class TestGetIpsFromDns:
             get_ips_from_dns("not_a_list")
 ```
 
+## EnsureFile
+```python
+from pathlib import Path
+from lib.random_utils import random_string
+
+def ensure_file_with_content(file_path: str, length: int = None) -> None:
+    """Ensure a file exists, creating and populating it if necessary.
+    
+    This function checks if a file exists at the specified path. If the file does
+    not exist, it creates the file. If a length is specified, it writes a random
+    string of that length to the file.
+
+    Args:
+        file_path (str): The path to the file.
+        length (int, optional): The length of random content to write to the file.
+            Defaults to None.
+
+    Raises:
+        FileNotFoundError: If the directory of the specified file path does not exist.
+        PermissionError: If the permission to read, write or create the file is denied.
+        ValueError: If the length is negative.
+    """
+    path = Path(file_path)
+    dir_path = path.parent
+
+    # Check if directory exists
+    if not dir_path.exists():
+        raise FileNotFoundError(f"The directory {dir_path} does not exist.")
+
+    try:
+        # Check if file exists
+        if not path.exists():
+            with path.open('w') as file:
+                if length is not None:
+                    if length < 0:
+                        raise ValueError("Length cannot be negative.")
+                    content = random_string(length)
+                    file.write(content)
+    except PermissionError as pe:
+        raise PermissionError(f"Permission denied: {pe}")
+    except Exception as e:
+        raise Exception(f"An error occurred: {e}")
+
+# test cases
+
+import pytest
+from file_handler import ensure_file_with_content
+from lib.random_utils import random_string
+from pathlib import Path
+import os
+
+class TestEnsureFileWithContent:
+    """Test cases for the ensure_file_with_content function."""
+
+    @pytest.fixture
+    def temp_file_path(self, tmp_path):
+        return tmp_path / "temp_file.txt"
+    
+    def test_file_creation(self, temp_file_path):
+        """Test file is created if it does not exist."""
+        ensure_file_with_content(temp_file_path)
+        assert temp_file_path.exists()
+
+    def test_random_string_write(self, temp_file_path):
+        """Test random string is written if length is provided."""
+        length = 10
+        ensure_file_with_content(temp_file_path, length)
+        with temp_file_path.open() as file:
+            content = file.read()
+        assert len(content) == length
+
+    def test_negative_length(self, temp_file_path):
+        """Test ValueError is raised if length is negative."""
+        with pytest.raises(ValueError):
+            ensure_file_with_content(temp_file_path, -5)
+
+    def test_directory_not_found(self):
+        """Test FileNotFoundError is raised if directory does not exist."""
+        non_existent_dir = "/non/existent/directory/file.txt"
+        with pytest.raises(FileNotFoundError):
+            ensure_file_with_content(non_existent_dir)
+
+    def test_permission_error(self, temp_file_path):
+        """Test PermissionError is raised if file is not writable."""
+        # Create a read-only file
+        temp_file_path.touch(mode=0o444)  # read-only permissions
+        with pytest.raises(PermissionError):
+            ensure_file_with_content(temp_file_path, 10)
+        os.chmod(temp_file_path, 0o644)  # reset to writable for cleanup
+
+```
