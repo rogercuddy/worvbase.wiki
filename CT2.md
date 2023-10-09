@@ -1,7 +1,8 @@
 [Convert Bytes](#convertbytes)  
 [Edit remote akeys](#remotee)  
 [IP from DNS](#ipfromdns)  
-[Ensure Fle Exists](#ensurefile)
+[Ensure Fle Exists](#ensurefile)  
+[Get CIDRS](#getcidrs)
 
 ## Convert Bytes
 ```python
@@ -309,5 +310,41 @@ class TestEnsureFileWithContent:
         with pytest.raises(PermissionError):
             ensure_file_with_content(temp_file_path, 10)
         os.chmod(temp_file_path, 0o644)  # reset to writable for cleanup
+
+```
+## GetCidrs
+```python
+import socket
+from ipaddress import ip_network
+from typing import List, Union
+
+def resolve_dns_to_ip(dns_name: str) -> str:
+    """Resolve a DNS name to an IP address."""
+    try:
+        ip_address = socket.gethostbyname(dns_name)
+        return ip_address
+    except socket.gaierror as e:
+        raise ValueError(f"Failed to resolve DNS name {dns_name}: {e}")
+
+def get_cidr_blocks(dns_names: List[str]) -> List[str]:
+    """Generate a list of the fewest CIDR /24 ranges for the given DNS names.
+    
+    Args:
+        dns_names (List[str]): A list of DNS names.
+        
+    Returns:
+        List[str]: A list of unique CIDR /24 blocks.
+    """
+    ip_addresses = [resolve_dns_to_ip(dns_name) for dns_name in dns_names]
+    # Convert IP addresses to /24 CIDR blocks
+    cidr_blocks = {ip_network(f"{ip_address}/24", strict=False) for ip_address in ip_addresses}
+    # Convert CIDR block objects to strings and sort the list
+    sorted_cidr_blocks = sorted(str(block) for block in cidr_blocks)
+    return sorted_cidr_blocks
+
+# Example usage:
+dns_names = ["example.com", "example.org"]
+cidr_blocks = get_cidr_blocks(dns_names)
+print(cidr_blocks)
 
 ```
