@@ -2,7 +2,8 @@
 [Edit remote akeys](#remotee)  
 [IP from DNS](#ipfromdns)  
 [Ensure Fle Exists](#ensurefile)  
-[Get CIDRS](#getcidrs)
+[Get CIDRS](#getcidrs)  
+[Logging in tests](#testlogging)
 
 ## Convert Bytes
 ```python
@@ -346,5 +347,60 @@ def get_cidr_blocks(dns_names: List[str]) -> List[str]:
 dns_names = ["example.com", "example.org"]
 cidr_blocks = get_cidr_blocks(dns_names)
 print(cidr_blocks)
+
+```
+## TestLogging
+```python
+# conftest.py
+import logging
+import sys
+import pytest
+
+@pytest.fixture(scope='function', autouse=True)
+def configure_logging(request):
+    """Configure logging to write to stderr with a specified format and log levels.
+    This fixture is automatically used by pytest for each test function.
+    """
+    logger = logging.getLogger()
+    handler = logging.StreamHandler(sys.stderr)
+    formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+    handler.setFormatter(formatter)
+    logger.addHandler(handler)
+    
+    # Set log level to DEBUG for more verbose output
+    logger.setLevel(logging.DEBUG)
+    
+    # Cleanup after the test function has run
+    def remove_handler():
+        logger.removeHandler(handler)
+    request.addfinalizer(remove_handler)
+
+
+# test_logging.py
+import logging
+import pytest
+
+logger = logging.getLogger(__name__)
+
+class TestLogging:
+    """Test class to demonstrate logging setup and usage."""
+
+    def test_debug(self):
+        """Debug level logging test."""
+        logger.debug('Debug level log message.')
+        assert 1 + 1 == 2
+
+    def test_info(self):
+        """Info level logging test."""
+        logger.info('Info level log message.')
+        assert 1 + 1 == 2
+
+    def test_error(self):
+        """Error level logging test."""
+        try:
+            raise ValueError('An example error.')
+        except ValueError as e:
+            logger.error(f'Error level log message: {e}')
+            assert isinstance(e, ValueError)
 
 ```
