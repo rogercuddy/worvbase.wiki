@@ -4,6 +4,27 @@
 [Ensure Fle Exists](#ensurefile)  
 [Get CIDRS](#getcidrs)  
 [Logging in tests](#testlogging)
+[Find em](#findem)
+
+## FindEm
+```bash
+#!/bin/bash
+
+# Define the array of filenames
+declare -a file_names=("file1.txt" "file2.txt" "file3.txt")
+
+# Build the find command arguments from the array
+args=()
+for name in "${file_names[@]}"; do
+    args+=( -o -name "$name" )
+done
+
+# Remove the first -o
+args=( "${args[@]:1}" )
+
+# Run find
+find /path/to/search -type f \( "${args[@]}" \)
+```
 
 ## Convert Bytes
 ```python
