@@ -6,6 +6,86 @@
 [Logging in tests](#testlogging)
 [Find em](#findem)
 
+## SuperFindem
+```python
+import paramiko
+import sqlite3
+from datetime import datetime
+
+# Define hosts and paths to search
+hosts = ["host1", "host2", "host3"]
+search_paths = ["/path/to/search1", "/path/to/search2"]
+
+# Create or connect to the SQLite database
+db_file = "jar_scan_results.db"
+conn = sqlite3.connect(db_file)
+cursor = conn.cursor()
+
+# Create the table if it doesn't exist
+cursor.execute('''CREATE TABLE IF NOT EXISTS jar_scans (
+                    host TEXT,
+                    search_path TEXT,
+                    jar_file TEXT,
+                    scan_timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (host, search_path, jar_file)
+                )''')
+conn.commit()
+
+# Function to run the remote script on a host and process the results
+def run_remote_script(host, search_path):
+    try:
+        # Create the remote script content
+        remote_script_content = f'''#!/bin/bash
+search_path="{search_path}"
+# Use 'find' to locate JAR files
+jar_files=$(find "$search_path" -type f -name "*.jar")
+
+# Print the list of JAR files
+echo "$host,$search_path,$(basename "$jar_files")"
+'''
+        # Create a Paramiko SSH client
+        ssh_client = paramiko.SSHClient()
+        ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+        # Replace these with your SSH credentials
+        private_key_path = "/path/to/private-key"
+        username = "user"
+
+        # Connect to the remote host
+        ssh_client.connect(hostname=host, username=username, key_filename=private_key_path)
+
+        # Create a temporary remote script file
+        remote_script_filename = "/tmp/remote_script.sh"
+        with ssh_client.open_sftp().file(remote_script_filename, 'w') as remote_script_file:
+            remote_script_file.write(remote_script_content)
+
+        # Execute the remote script and capture the output
+        stdin, stdout, stderr = ssh_client.exec_command(f'bash {remote_script_filename}')
+        result = stdout.read().decode()
+
+        # Close the SSH connection
+        ssh_client.close()
+
+        # Parse the result and insert into the database
+        for line in result.strip().splitlines():
+            host, path, jar_file = line.split(',')
+            cursor.execute('''INSERT INTO jar_scans (host, search_path, jar_file) 
+                              VALUES (?, ?, ?)''', (host, path, jar_file))
+        conn.commit()
+
+    except Exception as e:
+        print(f"Error running remote script on {host}: {e}")
+
+# Loop through hosts and search paths
+for host in hosts:
+    for search_path in search_paths:
+        run_remote_script(host, search_path)
+
+# Close the database connection when done
+conn.close()
+
+```
+
 ## FindEm
 ```bash
 #!/bin/bash
