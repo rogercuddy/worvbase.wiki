@@ -1,6 +1,7 @@
 [Cleanup BB](#cleanupbb)  
 [Cleanup 2](#cleanup2)  
 [Process AK file](#processak)  
+[Scratch](#scratch)  
 
 ## CleanupBB
 ```bash
@@ -129,4 +130,35 @@ while read -r line; do
   # Output the line with the prefix
   echo "command=\"/home/rcuddy/bin/record_key_usage.sh $i\" $line"
 done < "$1"
+```
+
+## Scratch
+```bash
+git branch -r --sort=committerdate | while read branch; do
+    last_commit_date=$(git log -1 --format="%cd" --date=iso-strict-local "$branch")
+    last_committer=$(git log -1 --format="%cn" "$branch")
+    six_months_ago=$(date -d "6 months ago" +"%Y-%m-%d")
+    if [[ "$last_commit_date" < "$six_months_ago" ]]; then
+        echo "${branch#origin/},$last_committer,$last_commit_date"
+    fi
+done
+```
+
+***
+```bash
+#!/bin/bash
+
+six_months_ago=$(date -d "6 months ago" +"%Y-%m-%d")
+
+git fetch --prune --quiet
+
+echo "Branch,Last Committer,Last Commit Date"
+
+for branch in $(git branch -r); do
+    last_commit_date=$(git log -1 --before="$six_months_ago" --format="%ci" "$branch")
+    last_committer=$(git log -1 --before="$six_months_ago" --format="%cn" "$branch")
+    if [[ "$last_commit_date" ]]; then
+        echo "${branch#origin/},$last_committer,$last_commit_date"
+    fi
+done
 ```
