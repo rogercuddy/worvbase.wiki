@@ -67,12 +67,18 @@ REMOTE_NAME="origin"
 # Branch to check against, usually it's "develop"
 BASE_BRANCH="develop"
 
-# Fetch the latest updates from remote
+# Fetch the latest updates from the remote
 git fetch $REMOTE_NAME
 
-# Checkout to the base branch and ensure it's up to date
+# Checkout to the base branch and ensure it's up-to-date
 git checkout $BASE_BRANCH
 git pull $REMOTE_NAME $BASE_BRANCH
+
+# Function to fetch last committer and commit date
+fetch_commit_details() {
+  local branch="$1"
+  git log -1 --pretty=format:"%cn|%cd" "$branch"
+}
 
 # List merged branches that haven't been updated in the last 6 months
 git for-each-ref --sort=committerdate refs/remotes/ --format="%(committerdate:relative)|%(refname:short)" | \
@@ -82,7 +88,12 @@ git for-each-ref --sort=committerdate refs/remotes/ --format="%(committerdate:re
   sed "s/$REMOTE_NAME\///" | \
   xargs -I {} git branch -r --merged $BASE_BRANCH | \
   grep -vE "^(HEAD|master|develop)$" | \
-  sed "s/$REMOTE_NAME\///"
+  sed "s/$REMOTE_NAME\///" | \
+  while read -r branch; do
+    details=$(fetch_commit_details "$REMOTE_NAME/$branch")
+    echo "$branch | $details"
+  done
+
 
 ```
 
