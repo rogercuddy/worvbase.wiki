@@ -1,4 +1,5 @@
-[Cleanup BB](#clanupbb)  
+[Cleanup BB](#cleanupbb)  
+[Cleanup 2](#cleanup2)  
 [Process AK file](#processak)  
 
 ## CleanupBB
@@ -55,6 +56,36 @@ done
 
 echo "Delete commands written to $delete_script. Review the script before executing."
 ```
+
+## Cleanup2
+```bash
+#!/bin/bash
+
+# Remote name, usually it's "origin"
+REMOTE_NAME="origin"
+
+# Branch to check against, usually it's "develop"
+BASE_BRANCH="develop"
+
+# Fetch the latest updates from remote
+git fetch $REMOTE_NAME
+
+# Checkout to the base branch and ensure it's up to date
+git checkout $BASE_BRANCH
+git pull $REMOTE_NAME $BASE_BRANCH
+
+# List merged branches that haven't been updated in the last 6 months
+git for-each-ref --sort=committerdate refs/remotes/ --format="%(committerdate:relative)|%(refname:short)" | \
+  grep -E "months|years" | \
+  awk -F'|' '$1 ~ /(6 months ago|[7-9][0-9]* months ago|[1-9][0-9]* years ago)/ {print $2}' | \
+  grep "$REMOTE_NAME/" | \
+  sed "s/$REMOTE_NAME\///" | \
+  xargs -I {} git branch -r --merged $BASE_BRANCH | \
+  grep -vE "^(HEAD|master|develop)$" | \
+  sed "s/$REMOTE_NAME\///"
+
+```
+
 
 ## ProcessAK
 ```bash
