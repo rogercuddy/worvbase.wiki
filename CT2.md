@@ -1,3 +1,4 @@
+[Special Merge Dicts](#specialmergedicts)  
 [Convert Bytes](#convertbytes)  
 [Edit remote akeys](#remotee)  
 [IP from DNS](#ipfromdns)  
@@ -5,6 +6,136 @@
 [Get CIDRS](#getcidrs)  
 [Logging in tests](#testlogging)
 [Find em](#findem)
+
+## SpecialMergeDicts
+```python
+def combine_dictionaries(*dicts):
+    """
+    Combine multiple dictionaries, giving precedence to the keys from the dictionaries
+    that appear earlier in the arguments list.
+
+    Args:
+        *dicts: An unpacked tuple of dictionaries.
+
+    Returns:
+        A single dictionary with combined key-value pairs.
+    """
+    combined_dict = {}
+    # Iterate in reverse order to ensure that the values from the first dictionary have precedence
+    for d in reversed(dicts):
+        combined_dict.update(d)
+    return combined_dict
+
+
+def replace_placeholders_with_values(input_string, *dicts):
+    """
+    Replaces placeholders in the input string with values from the combined dictionary.
+    Placeholders are identified by a colon prefix. The combined dictionary is created
+    by combining the given dictionaries and sorting by key length, longest to shortest.
+    List values are converted to comma-separated strings.
+
+    Args:
+        input_string (str): The string containing placeholders to replace.
+        *dicts: A variable number of dictionaries or a single list of dictionaries.
+
+    Returns:
+        str: The modified string with placeholders replaced by dictionary values.
+    """
+    # If a single list of dictionaries is provided, unpack it
+    if len(dicts) == 1 and isinstance(dicts[0], list):
+        dicts = dicts[0]
+
+    # Combine the dictionaries
+    combined_dict = combine_dictionaries(*dicts)
+
+    # Sort the keys of the dictionary by length, longest to shortest
+    sorted_keys = sorted(combined_dict.keys(), key=len, reverse=True)
+
+    # Replace the placeholders in the string with values from the dictionary
+    for key in sorted_keys:
+        placeholder = f":{key}"
+        if placeholder in input_string:
+            # Convert list to comma-separated string if necessary
+            value = combined_dict[key]
+            if value is None:
+                value = ''
+            if isinstance(value, list):
+                value = ', '.join(map(str, value))
+            input_string = input_string.replace(placeholder, str(value))
+
+    return input_string
+
+import pytest
+from replace_values import replace_placeholders_with_values
+
+
+class TestReplacePlaceholdersWithValuesFinal:
+    @pytest.fixture
+    def sample_dicts_corrected(self):
+        """
+        Pytest fixture providing sample dictionaries for testing.
+        """
+        dict1 = {'long_key1': 123, 'key2': [1, 2, 3], 'k3': 'value3'}
+        dict2 = {'long_key2': 456, 'key2': 'overwritten', 'k4': 'value4'}
+        return [dict1, dict2]
+
+    @pytest.fixture
+    def sample_string(self):
+        """
+        Pytest fixture providing a sample string with placeholders for testing.
+        """
+        return 'This is a test string with :long_key1, :key2, :k3, and :k4.'
+
+    def test_single_dictionary(self, sample_dicts_corrected, sample_string):
+        """
+        Test replacement with a single dictionary.
+        """
+        replaced_str = replace_placeholders_with_values(sample_string, sample_dicts_corrected[0])
+        assert replaced_str == 'This is a test string with 123, 1, 2, 3, value3, and :k4.'
+
+    def test_multiple_dictionaries(self, sample_dicts_corrected, sample_string):
+        """
+        Test replacement with multiple dictionaries and precedence of keys.
+        """
+        replaced_str = replace_placeholders_with_values(sample_string, sample_dicts_corrected)
+        assert replaced_str == 'This is a test string with 123, 1, 2, 3, value3, and value4.'
+
+    def test_no_placeholders(self, sample_dicts_corrected):
+        """
+        Test with a string that contains no placeholders.
+        """
+        input_str = 'This string has no placeholders.'
+        replaced_str = replace_placeholders_with_values(input_str, sample_dicts_corrected)
+        assert replaced_str == input_str
+
+    def test_dict_with_no_matching_keys(self, sample_string):
+        """
+        Test with a dictionary that has no keys matching the placeholders in the string.
+        """
+        dict_no_match = {'unrelated_key': 'no match'}
+        replaced_str = replace_placeholders_with_values(sample_string, dict_no_match)
+        assert replaced_str == sample_string
+
+    def test_non_string_values(self, sample_string):
+        """
+        Test that non-string values are converted to strings properly.
+        """
+        modified_sample_string = sample_string + '  :novalue_key'
+        dict_with_non_string = {'long_key1': 987, 'key2': 456.789, 'k3': True, 'k4': None}
+        replaced_str = replace_placeholders_with_values(modified_sample_string, dict_with_non_string)
+        assert replaced_str == 'This is a test string with 987, 456.789, True, and .  :novalue_key'
+
+    def test_sorting_by_key_length(self):
+        """
+        Test that dictionary keys are sorted by length correctly.
+        """
+        dict_with_varied_lengths = {'a': 1, 'longest_key': 'long', 'mid_size': 'medium'}
+        replaced_str = replace_placeholders_with_values(':longest_key, :mid_size, :a', dict_with_varied_lengths)
+        assert replaced_str == 'long, medium, 1'
+
+
+
+```
 
 ## SuperFindem
 ```python
