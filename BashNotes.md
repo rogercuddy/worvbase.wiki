@@ -1,7 +1,55 @@
+[RecreateDirTree](#recreatedirtree)  
 [Cleanup BB](#cleanupbb)  
 [Cleanup 2](#cleanup2)  
 [Process AK file](#processak)  
 [Scratch](#scratch)  
+
+## RecreateDirTree
+```bash
+#!/bin/bash
+
+# Set the root directory to analyze
+root_directory="/path/to/root"
+
+# Set the output script file
+output_script="recreate_directory_structure.sh"
+
+# Function to generate the script command to create directories
+generate_mkdir_command() {
+    local dir_path=$1
+    local indents=$2
+    local tabs=$(printf "\t%.0s" $(seq 1 $indents))
+    echo "${tabs}mkdir -p \"$dir_path\""
+}
+
+# Recursively analyze the directory tree and generate the script commands
+analyze_directory() {
+    local dir=$1
+    local indents=$2
+
+    # Generate the mkdir command for the current directory
+    local mkdir_command=$(generate_mkdir_command "$dir" $indents)
+    echo "$mkdir_command" >> "$output_script"
+
+    # Analyze subdirectories recursively
+    local subdirs=()
+    while IFS= read -r -d '' subdir; do
+        subdirs+=("$subdir")
+    done < <(find "$dir" -mindepth 1 -type d -print0)
+
+    for subdir in "${subdirs[@]}"; do
+        analyze_directory "$subdir" $((indents + 1))
+    done
+}
+
+# Clear the output script file
+echo "#!/bin/bash" > "$output_script"
+chmod +x "$output_script"
+
+# Analyze the root directory and generate the script
+analyze_directory "$root_directory" 0
+
+```
 
 ## CleanupBB
 ```bash
