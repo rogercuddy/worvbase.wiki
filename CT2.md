@@ -1,3 +1,4 @@
+[Replace in String](#replaceinstring)  
 [Replace Strings](#replacestrings)  
 [Compare Excel](#compareexcel)  
 [Special Merge Dicts](#specialmergedicts)  
@@ -8,6 +9,25 @@
 [Get CIDRS](#getcidrs)  
 [Logging in tests](#testlogging)
 [Find em](#findem)
+
+## ReplaceInString
+```python
+def replace_keys_in_string(dict_in: dict, string_in: str) -> str:
+    """
+    Replaces occurrences of dictionary keys in the string with their corresponding values.
+
+    Args:
+        dict_in (dict): Dictionary with keys as substrings to find and values as substrings to replace.
+        string_in (str): String to process.
+
+    Returns:
+        str: String with replacements made.
+
+    Note:
+        This function replaces all occurrences of each key in the string.
+    """
+    return reduce(lambda s, key: s.replace(key, dict_in[key]), dict_in, string_in)
+```
 
 ## ReplaceStrings
 ```python
