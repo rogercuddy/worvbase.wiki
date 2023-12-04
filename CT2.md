@@ -1,3 +1,4 @@
+[Replace Strings](#replacestrings)  
 [Compare Excel](#compareexcel)  
 [Special Merge Dicts](#specialmergedicts)  
 [Convert Bytes](#convertbytes)  
@@ -7,6 +8,26 @@
 [Get CIDRS](#getcidrs)  
 [Logging in tests](#testlogging)
 [Find em](#findem)
+
+## ReplaceStrings
+```python
+def replace_strings(string_list, replacement_dict):
+    """
+    Replaces occurrences of dictionary keys in each string of the string list with their corresponding values.
+
+    Args:
+        string_list (list of str): List of strings to process.
+        replacement_dict (dict): Dictionary with keys as substrings to find and values as substrings to replace.
+
+    Returns:
+        list of str: List of strings with replacements made.
+
+    Note:
+        This function replaces all occurrences of each key in each string.
+    """
+    return [reduce(lambda s, key: s.replace(key, replacement_dict[key]), replacement_dict, string) for string in
+            string_list]
+```
 
 ## CompareExcel
 ```python
