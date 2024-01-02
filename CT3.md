@@ -1,5 +1,72 @@
+[SQL Transformer](#sqltransformer)  
 [Execute CMD](#execcmd)  
 [Execute CMD Tests](#exectest)  
+
+## SQLTransformer
+```python
+class SQLTransformer:
+    """Class to transform SQL from Oracle to SQLite syntax.
+
+    Attributes:
+        replacements (dict): A dictionary holding Oracle to SQLite replacement pairs.
+    """
+    
+    def __init__(self):
+        """Initialize the SQLTransformer with an empty replacements dictionary."""
+        self.replacements = {}
+
+    def add_replacement(self, oracle_syntax, sqlite_syntax):
+        """Add a replacement pair to the dictionary.
+
+        Args:
+            oracle_syntax (str): The Oracle-specific syntax to be replaced.
+            sqlite_syntax (str): The corresponding SQLite syntax.
+
+        Raises:
+            ValueError: If either input is not a string.
+        """
+        if not isinstance(oracle_syntax, str) or not isinstance(sqlite_syntax, str):
+            raise ValueError("Both oracle_syntax and sqlite_syntax must be strings")
+        self.replacements[oracle_syntax] = sqlite_syntax
+
+    def xlate_sql(self, sql):
+        """Transforms the given SQL from Oracle to SQLite syntax using registered replacements.
+
+        Args:
+            sql (str): The SQL query to be transformed.
+
+        Returns:
+            str: The transformed SQL query.
+
+        Raises:
+            ValueError: If the input SQL is not a string.
+        """
+        if not isinstance(sql, str):
+            raise ValueError("Input SQL must be a string")
+
+        for oracle_syntax, sqlite_syntax in self.replacements.items():
+            sql = sql.replace(oracle_syntax, sqlite_syntax)
+
+        return sql
+
+# Example pytest test cases (to be expanded as needed)
+import pytest
+
+class TestSQLTransformer:
+    """Test suite for SQLTransformer."""
+
+    def test_add_replacement(self):
+        """Test the add_replacement method."""
+        transformer = SQLTransformer()
+        transformer.add_replacement("oracle_syntax", "sqlite_syntax")
+        assert "oracle_syntax" in transformer.replacements
+
+    def test_xlate_sql(self):
+        """Test the xlate_sql method."""
+        transformer = SQLTransformer()
+        transformer.add_replacement("oracle_syntax", "sqlite_syntax")
+        assert transformer.xlate_sql("SELECT * FROM oracle_syntax") == "SELECT * FROM sqlite_syntax"
+```
 
 ## ExecCmd
 ```python
