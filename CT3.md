@@ -1,6 +1,93 @@
+[Sqlite3UDF](#sqlite3udf)  
 [SQL Transformer](#sqltransformer)  
 [Execute CMD](#execcmd)  
 [Execute CMD Tests](#exectest)  
+
+## Sqlite3UDF
+```python
+import sqlite3
+from datetime import datetime
+
+def to_char(value, format_string):
+    """
+    Mimics Oracle's TO_CHAR function for date formatting in SQLite.
+
+    Args:
+        value: The value to be formatted, typically a date.
+        format_string (str): The format string, in Oracle's date format syntax.
+
+    Returns:
+        str: The formatted string.
+    """
+    # Map Oracle date format elements to Python's datetime format codes
+    format_mappings = {
+        'YYYY': '%Y', 'YY': '%y', 
+        'MM': '%m', 'DD': '%d',
+        'HH24': '%H', 'HH': '%I', 'MI': '%M', 'SS': '%S',
+        'AM': '%p', 'PM': '%p'
+    }
+
+    for oracle_format, python_format in format_mappings.items():
+        format_string = format_string.replace(oracle_format, python_format)
+
+    # Convert the value to a datetime object if it's not already one
+    if not isinstance(value, datetime):
+        value = datetime.strptime(value, '%Y-%m-%d %H:%M:%S')
+
+    return value.strftime(format_string)
+
+# Connect to your SQLite database
+conn = sqlite3.connect('your_database.db')
+cursor = conn.cursor()
+
+# Register the function with SQLite
+conn.create_function("TO_CHAR", 2, to_char)
+
+# Now you can use TO_CHAR in your SQL queries
+cursor.execute("SELECT TO_CHAR(some_date, 'YYYY-MM-DD HH24:MI:SS') FROM your_table")
+
+# Fetch and process your query results...
+
+
+import sqlite3
+from datetime import datetime
+
+def to_date(date_string, format_string):
+    """
+    Mimics Oracle's TO_DATE function in SQLite.
+
+    Args:
+        date_string (str): The date string to be converted.
+        format_string (str): The Oracle date format string.
+
+    Returns:
+        str: The formatted date string.
+    """
+    # Map Oracle date format elements to Python's datetime format codes
+    format_mappings = {
+        'YYYY': '%Y', 'YY': '%y', 
+        'MM': '%m', 'DD': '%d',
+        'HH24': '%H', 'MI': '%M', 'SS': '%S'
+    }
+
+    for oracle_format, python_format in format_mappings.items():
+        format_string = format_string.replace(oracle_format, python_format)
+
+    return datetime.strptime(date_string, format_string).strftime('%Y-%m-%d %H:%M:%S')
+
+# Connect to your SQLite database
+conn = sqlite3.connect('your_database.db')
+cursor = conn.cursor()
+
+# Register the function with SQLite
+conn.create_function("TO_DATE", 2, to_date)
+
+# Now you can use TO_DATE in your SQL queries
+cursor.execute("SELECT * FROM your_table WHERE some_date = TO_DATE('2021-01-01', 'YYYY-MM-DD')")
+
+# Fetch and process your query results...
+```
+
 
 ## SQLTransformer
 ```python
