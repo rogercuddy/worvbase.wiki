@@ -1,7 +1,102 @@
+[Expanded SQL Translator](#expandedsqltranslator)  
 [Sqlite3UDF](#sqlite3udf)  
 [SQL Transformer](#sqltransformer)  
 [Execute CMD](#execcmd)  
 [Execute CMD Tests](#exectest)  
+
+## ExpandedSQLTranslator
+```python
+class SQLTransformer:
+    """Class to transform SQL from Oracle to SQLite syntax.
+
+    Attributes:
+        replacements (dict): A dictionary holding Oracle to SQLite replacement pairs or functions.
+    """
+    
+    def __init__(self):
+        """Initialize the SQLTransformer with an empty replacements dictionary."""
+        self.replacements = {}
+
+    def add_replacement(self, oracle_syntax, sqlite_syntax):
+        """Add a replacement pair or a function to the dictionary.
+
+        Args:
+            oracle_syntax (str): The Oracle-specific syntax to be replaced.
+            sqlite_syntax (str | callable): The corresponding SQLite syntax or a function that returns it.
+
+        Raises:
+            ValueError: If oracle_syntax is not a string or sqlite_syntax is neither a string nor callable.
+        """
+        if not isinstance(oracle_syntax, str) or (not isinstance(sqlite_syntax, str) and not callable(sqlite_syntax)):
+            raise ValueError("oracle_syntax must be a string and sqlite_syntax must be a string or a callable function")
+        self.replacements[oracle_syntax] = sqlite_syntax
+
+    def xlate_sql(self, sql):
+        """Transforms the given SQL from Oracle to SQLite syntax using registered replacements or functions.
+
+        Args:
+            sql (str): The SQL query to be transformed.
+
+        Returns:
+            str: The transformed SQL query.
+
+        Raises:
+            ValueError: If the input SQL is not a string.
+        """
+        if not isinstance(sql, str):
+            raise ValueError("Input SQL must be a string")
+
+        for oracle_syntax, sqlite_syntax in self.replacements.items():
+            replacement_text = sqlite_syntax() if callable(sqlite_syntax) else sqlite_syntax
+            sql = sql.replace(oracle_syntax, replacement_text)
+
+        return sql
+
+
+import pytest
+from sql_transformer import SQLTransformer  # Assuming the class is in sql_transformer.py
+
+class TestSQLTransformer:
+    """Unit tests for the SQLTransformer class."""
+
+    def test_add_replacement_valid(self):
+        """Test adding a valid replacement."""
+        transformer = SQLTransformer()
+        transformer.add_replacement("oracle_syntax", "sqlite_syntax")
+        assert "oracle_syntax" in transformer.replacements
+        assert transformer.replacements["oracle_syntax"] == "sqlite_syntax"
+
+    def test_add_replacement_invalid(self):
+        """Test adding an invalid replacement."""
+        transformer = SQLTransformer()
+        with pytest.raises(ValueError):
+            transformer.add_replacement(123, "sqlite_syntax")
+        with pytest.raises(ValueError):
+            transformer.add_replacement("oracle_syntax", 456)
+
+    def test_xlate_sql_with_string_replacement(self):
+        """Test SQL translation with string replacement."""
+        transformer = SQLTransformer()
+        transformer.add_replacement("ORACLE_FUNCTION", "SQLITE_FUNCTION")
+        sql = "SELECT ORACLE_FUNCTION(value) FROM table"
+        expected = "SELECT SQLITE_FUNCTION(value) FROM table"
+        assert transformer.xlate_sql(sql) == expected
+
+    def test_xlate_sql_with_function_replacement(self):
+        """Test SQL translation with function-based replacement."""
+        transformer = SQLTransformer()
+        transformer.add_replacement("CURRENT_DATE", lambda: "DATE('now')")
+        sql = "SELECT CURRENT_DATE FROM table"
+        expected = "SELECT DATE('now') FROM table"
+        assert transformer.xlate_sql(sql) == expected
+
+    def test_xlate_sql_invalid_input(self):
+        """Test SQL translation with invalid input."""
+        transformer = SQLTransformer()
+        with pytest.raises(ValueError):
+            transformer.xlate_sql(123)
+
+```
 
 ## Sqlite3UDF
 ```python
