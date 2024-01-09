@@ -9,7 +9,8 @@
 ```python
 def sort_properties(code: str) -> str:
     """
-    Sorts property declarations within a given code block alphabetically.
+    Sorts property declarations within a given code block alphabetically,
+    while maintaining the original indentation.
 
     Args:
         code (str): A string containing Python property declarations.
@@ -18,18 +19,18 @@ def sort_properties(code: str) -> str:
         str: A string with the property declarations sorted alphabetically.
     """
 
-    # Split the input string into lines
-    lines = code.strip().split('\n')
+    # Split the input string into lines without stripping the entire block
+    lines = code.split('\n')
 
     # Extract property names and their corresponding declarations
     properties = {}
     current_property = None
     for line in lines:
-        line = line.strip()
-        if line.startswith('@property') or line.startswith('@'):
-            current_property = line
-            properties[current_property] = []
-        elif current_property:
+        stripped_line = line.strip()
+        if stripped_line.startswith('@property') or stripped_line.startswith('@'):
+            current_property = stripped_line
+            properties[current_property] = [line]  # Include the original line with indentation
+        elif current_property and stripped_line:  # Ensure that non-empty lines are appended
             properties[current_property].append(line)
 
     # Sort the properties alphabetically
@@ -43,25 +44,26 @@ def sort_properties(code: str) -> str:
 
 # Example usage
 input_code = """
-@property
-def my_property(self):
-    return self._my_property
+    @property
+    def my_property(self):
+        return self._my_property
 
-@my_property.setter
-def my_property(self, value):
-    self._my_property = value
+    @my_property.setter
+    def my_property(self, value):
+        self._my_property = value
 
-@property
-def another_property(self):
-    return self._another_property
+    @property
+    def another_property(self):
+        return self._another_property
 
-@another_property.setter
-def another_property(self, value):
-    self._another_property = value
+    @another_property.setter
+    def another_property(self, value):
+        self._another_property = value
 """
 
 sorted_code = sort_properties(input_code)
 print(sorted_code)
+
 ```
 
 ## ExpandedSQLTranslator
