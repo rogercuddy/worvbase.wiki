@@ -1,25 +1,27 @@
 
-```sql
--- Script: query_dba_tab_privs_made.sql
-SET PAGESIZE 1000  -- Set the number of lines per page
-SET LINESIZE 120   -- Set the number of characters per line
 
--- Set the column formats for better readability
-COLUMN grantor FORMAT A15 TRUNCATE
-COLUMN grantee FORMAT A15 TRUNCATE
-COLUMN table_name FORMAT A30 TRUNCATE
-COLUMN privilege FORMAT A15 TRUNCATE
-COLUMN grantable FORMAT A10 TRUNCATE
 
--- Execute the query
-SELECT 
-    Grantor, 
-    Grantee, 
-    Table_Name, 
-    Privilege, 
-    Grantable 
-FROM 
-    DBA_TAB_PRIVS_MADE
-ORDER BY 
-    Grantor, Grantee, Table_Name;
+```python
+# Mapping Oracle database data types to SQLite3 data types
+oracle_to_sqlite3_types = {
+    "VARCHAR2": "TEXT",        # Oracle VARCHAR2 to SQLite TEXT
+    "NVARCHAR2": "TEXT",       # Oracle NVARCHAR2 to SQLite TEXT
+    "NUMBER": "REAL",          # Oracle NUMBER to SQLite REAL
+    "FLOAT": "REAL",           # Oracle FLOAT to SQLite REAL
+    "LONG": "TEXT",            # Oracle LONG to SQLite TEXT
+    "DATE": "TEXT",            # Oracle DATE to SQLite TEXT
+    "TIMESTAMP": "TEXT",       # Oracle TIMESTAMP to SQLite TEXT
+    "RAW": "BLOB",             # Oracle RAW to SQLite BLOB
+    "LONG RAW": "BLOB",        # Oracle LONG RAW to SQLite BLOB
+    "BLOB": "BLOB",            # Oracle BLOB to SQLite BLOB
+    "CLOB": "TEXT",            # Oracle CLOB to SQLite TEXT
+    "NCLOB": "TEXT",           # Oracle NCLOB to SQLite TEXT
+    "CHAR": "TEXT",            # Oracle CHAR to SQLite TEXT
+    "NCHAR": "TEXT",           # Oracle NCHAR to SQLite TEXT
+    "BFILE": "BLOB",           # Oracle BFILE to SQLite BLOB (Limited support)
+    "ROWID": "TEXT",           # Oracle ROWID to SQLite TEXT
+    "UROWID": "TEXT",          # Oracle UROWID to SQLite TEXT
+    "INTERVAL YEAR TO MONTH": "TEXT", # Oracle INTERVAL to SQLite TEXT
+    "INTERVAL DAY TO SECOND": "TEXT"  # Oracle INTERVAL to SQLite TEXT
+}
 ```
