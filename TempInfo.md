@@ -1,6 +1,161 @@
+[Feature Flags Manager](#featureflagmanager)  
+[Oracle Types 2 Sqlite](#oracle2sqlitetypes)  
 
+## FeatureFlagManager
+```python
+import os
+import sys
+import threading
+from typing import Union, List, Dict, Literal
 
+class SingletonMeta(type):
+    """
+    A metaclass that creates a Singleton instance for a class.
 
+    Attributes:
+        _instances: A dictionary mapping class types to their singleton instances.
+        _lock: A lock object used to synchronize access to the _instances dictionary.
+    """
+    _instances: Dict[type, 'SingletonMeta'] = {}
+    _lock = threading.Lock()
+
+    def __call__(cls, *args, **kwargs):
+        """
+        Create a new instance of the class, or return an existing instance if it already exists.
+
+        Args:
+            *args: Positional arguments passed to the constructor.
+            **kwargs: Keyword arguments passed to the constructor.
+
+        Returns:
+            The singleton instance of the class.
+        """
+        with cls._lock:
+            if cls not in cls._instances:
+                cls._instances[cls] = super(SingletonMeta, cls).__call__(*args, **kwargs)
+        return cls._instances[cls]
+
+class FeatureFlagManager(metaclass=SingletonMeta):
+    """
+    A class to manage feature flags.
+
+    Attributes:
+        flags: A dictionary mapping feature flag names to their current status (enabled or disabled).
+        config_file: The path to the configuration file containing default feature flags.
+    """
+
+    def __init__(self, initial_flags: List[str] = None, config_file: str = '/inidir/feature_flags.ini'):
+        """
+        Initialize the feature flag manager.
+
+        Args:
+            initial_flags: An optional list of feature flags to initialize as enabled.
+            config_file: The path to the configuration file containing default feature flags.
+        """
+        self.flags: Dict[str, Literal[True, False]] = {}
+        self.config_file = config_file
+        self._load_default_flags()
+        if initial_flags:
+            for flag in initial_flags:
+                self.flags[flag] = True
+        self._read_env_variables()
+
+    def _load_default_flags(self):
+        """
+        Load feature flags from a default file, handling file absence and other file-related exceptions.
+        Each line in the file is treated as a flag name.
+
+        Raises:
+            FileNotFoundError: If the configuration file does not exist.
+            PermissionError: If the process does not have permission to read the configuration file.
+            OSError: If there is an error reading the configuration file.
+        """
+        try:
+            with open(self.config_file, 'r') as file:
+                for line in file:
+                    flag = line.strip()
+                    if flag:
+                        self.flags[flag] = True
+        except (FileNotFoundError, PermissionError, OSError) as e:
+            # Logging can be more sophisticated based on the application's logging strategy
+            print(f"Warning: Could not read config file {self.config_file} - {e}", file=sys.stderr)
+
+    def _read_env_variables(self):
+        """
+        Read and set feature flags based on environment variables.
+
+        Environment Variables:
+            FEATURE_FLAGS: A comma-separated list of feature flags to enable.
+            FEATURE_FLAGS_OFF: A comma-separated list of feature flags to disable.
+        """
+        for flag in os.getenv('FEATURE_FLAGS', '').split(','):
+            trimmed_flag = flag.strip()
+            if trimmed_flag:
+                self.flags[trimmed_flag] = True
+        for flag in os.getenv('FEATURE_FLAGS_OFF', '').split(','):
+            trimmed_flag = flag.strip()
+            if trimmed_flag:
+                self.flags[trimmed_flag] = False
+
+    def enable_flags(self, flags: Union[str, List[str]]):
+        """
+        Enable one or more feature flags.
+
+        Args:
+            flags: A single feature flag name or a list of feature flag names to enable.
+        """
+        if isinstance(flags, str):
+            flags = [flags]
+        for flag in flags:
+            self.flags[flag] = True
+
+    def disable_flags(self, flags: Union[str, List[str]]):
+        """
+        Disable one or more feature flags.
+
+        Args:
+            flags: A single feature flag name or a list of feature flag names to disable.
+        """
+        if isinstance(flags, str):
+            flags = [flags]
+        for flag in flags:
+            self.flags[flag] = False
+
+    def check_flag(self, flag: str) -> bool:
+        """
+        Check if a feature flag is enabled.
+
+        Args:
+            flag: The name of the feature flag to check.
+
+        Returns:
+            True if the feature flag is enabled, False otherwise.
+        """
+        return self.flags.get(flag, False)
+
+    def __setitem__(self, key, value: Literal[True, False]):
+        """
+        Handle setting flags through item assignment, ensuring that only boolean values are assigned.
+
+        Args:
+            key: The name of the feature flag to set.
+            value: The value to assign to the feature flag (must be a boolean).
+
+        Raises:
+            ValueError: If the value is not a boolean.
+        """
+        if not isinstance(value, bool):
+            raise ValueError(f"Invalid value for flag {key} - must be a boolean")
+
+        try:
+            key = str(key)
+            self.flags[key] = value
+        except ValueError as e:
+            print(f"Warning: Could not convert {key} to string - {e}", file=sys.stderr)
+
+```
+
+## Oracle2SqliteTypes
 ```python
 # Mapping Oracle database data types to SQLite3 data types
 oracle_to_sqlite3_types = {
