@@ -1,5 +1,89 @@
 [Feature Flags Manager](#featureflagmanager)  
 [Oracle Types 2 Sqlite](#oracle2sqlitetypes)  
+[Flask Skeleton Example](#flaskskeleton)  
+[Dynamic Template Example](#dyntemplate)  
+
+## FlaskSkeleton
+```python
+from flask import Flask, render_template
+
+app = Flask(__name__)
+
+# Replace the placeholders with your Oracle connection details
+oracle_host = 'your_oracle_host'
+oracle_user = 'your_oracle_user'
+oracle_password = 'your_oracle_password'
+oracle_database = 'your_oracle_database'
+
+# Function to execute the Oracle stored procedure
+def execute_stored_procedure(procedure_name, parameters):
+    # Connect to Oracle and execute the stored procedure
+    # Use your preferred Oracle library or ORM for this task
+    
+    # Placeholder for executing the stored procedure
+    # Replace the code below with your actual Oracle execution code
+    result = [
+        {'column1': 'value1', 'column2': 'value2'},
+        {'column1': 'value3', 'column2': 'value4'},
+        {'column1': 'value5', 'column2': 'value6'}
+    ]
+    
+    return result
+
+@app.route('/')
+def index():
+    # List of links to be displayed on the index page
+    links = [
+        {'name': 'Link 1', 'procedure': 'procedure_name_1', 'parameters': {'param1': 'value1'}},
+        {'name': 'Link 2', 'procedure': 'procedure_name_2', 'parameters': {'param2': 'value2'}}
+        # Add more links as needed
+    ]
+    
+    return render_template('index.html', links=links)
+
+@app.route('/execute/<procedure_name>')
+def execute(procedure_name):
+    # Get the parameters from the URL query string
+    parameters = dict(request.args)
+    
+    # Execute the stored procedure
+    result = execute_stored_procedure(procedure_name, parameters)
+    
+    # Get the column names from the first row of the result
+    column_names = result[0].keys() if result else []
+    
+    return render_template('result.html', result=result, column_names=column_names)
+
+if __name__ == '__main__':
+    app.run()
+```
+
+## DynTemplate
+```html
+<!-- result.html -->
+
+<table>
+  <thead>
+    <tr>
+      {% for column in column_names %}
+        <th>{{ column }}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in result %}
+      <tr>
+        {% for column in column_names %}
+          <td>{{ row[column] }}</td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+```
+
+
+
 
 ## FeatureFlagManager
 ```python
