@@ -11,38 +11,50 @@ privateKeyPath="/path/to/private/key"
 # User ID to use for SSH
 userID="yourUserID"
 
+# Get the local host's name (modify this command if necessary to match your environment)
+localHost=$(hostname -f)
+
 # Initialize arrays to store the results
 successfulConnections=()
 failedConnections=()
 
-# Function to test connectivity from one host to all others
-testConnectivityFromHost() {
+# Test connectivity from one host to another
+testConnectivity() {
     local sourceHost=$1
-    local user=$2
-    local keyPath=$3
-    local -n _successfulConnections=$4
-    local -n _failedConnections=$5
+    local destHost=$2
+    local user=$3
+    local keyPath=$4
 
-    for destHost in "${hosts[@]}"; do
-        if [ "$sourceHost" != "$destHost" ]; then
-            echo "Testing connection from $sourceHost to $destHost..."
-            # Use SSH to run a nested SSH command from sourceHost to destHost
-            if ssh -i "$keyPath" -o BatchMode=yes -o ConnectTimeout=5 "$user@$sourceHost" "ssh -i '$keyPath' -o BatchMode=yes -o ConnectTimeout=5 '$user@$destHost' echo 'Connection to $destHost successful'"; then
-                # If the nested SSH command succeeds
-                echo "Successfully connected from $sourceHost to $destHost"
-                _successfulConnections+=("$sourceHost -> $destHost")
-            else
-                # If the nested SSH command fails
-                echo "Failed to connect from $sourceHost to $destHost"
-                _failedConnections+=("$sourceHost -> $destHost")
-            fi
+    if [ "$sourceHost" == "$localHost" ]; then
+        # Direct SSH attempt from local to destination host
+        echo "Attempting direct connection from $localHost to $destHost..."
+        if ssh -i "$keyPath" -o BatchMode=yes -o ConnectTimeout=5 "$user@$destHost" echo "Connection to $destHost successful"; then
+            successfulConnections+=("$sourceHost -> $destHost")
+            echo "Successfully connected from $sourceHost to $destHost"
+        else
+            failedConnections+=("$sourceHost -> $destHost")
+            echo "Failed to connect from $sourceHost to $destHost"
         fi
-    done
+    else
+        # SSH into sourceHost, then attempt SSH to destHost
+        echo "Attempting connection from $sourceHost to $destHost via SSH..."
+        if ssh -i "$keyPath" -o BatchMode=yes -o ConnectTimeout=5 "$user@$sourceHost" ssh -i "$keyPath" -o BatchMode=yes -o ConnectTimeout=5 "$user@$destHost" echo "Connection to $destHost successful"; then
+            successfulConnections+=("$sourceHost -> $destHost")
+            echo "Successfully connected from $sourceHost (via $localHost) to $destHost"
+        else
+            failedConnections+=("$sourceHost -> $destHost")
+            echo "Failed to connect from $sourceHost (via $localHost) to $destHost"
+        fi
+    fi
 }
 
-# Main loop to initiate connectivity tests from each host
+# Main testing loop
 for sourceHost in "${hosts[@]}"; do
-    testConnectivityFromHost "$sourceHost" "$userID" "$privateKeyPath" successfulConnections failedConnections
+    for destHost in "${hosts[@]}"; do
+        if [ "$sourceHost" != "$destHost" ]; then
+            testConnectivity "$sourceHost" "$destHost" "$userID" "$privateKeyPath"
+        fi
+    done
 done
 
 # Display the summary of results
@@ -56,6 +68,7 @@ echo "Failed connections:"
 for connection in "${failedConnections[@]}"; do
     echo "- $connection"
 done
+
 
 ```
 
