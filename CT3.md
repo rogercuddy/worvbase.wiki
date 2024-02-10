@@ -1,9 +1,38 @@
+[Flask Show Headers](#flaskshowheaders)  
 [Expanded SQL Translator](#expandedsqltranslator)  
 [Sqlite3UDF](#sqlite3udf)  
 [SQL Transformer](#sqltransformer)  
 [Execute CMD](#execcmd)  
 [Execute CMD Tests](#exectest)  
 
+## FlaskShowHeaders
+```python
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+
+@app.route('/', methods=['GET', 'POST'])
+def index():
+    # Capture headers
+    headers = {key: value for key, value in request.headers.items()}
+    
+    # Capture parameters: query parameters for GET, form data for POST
+    if request.method == 'POST':
+        parameters = {key: request.form.get(key) for key in request.form.keys()}
+    else: # for GET requests
+        parameters = {key: request.args.get(key) for key in request.args.keys()}
+    
+    # Combine headers and parameters in a response
+    response_data = {
+        'headers': headers,
+        'parameters': parameters
+    }
+    
+    return jsonify(response_data)
+
+if __name__ == '__main__':
+    app.run(debug=True)
+```
 
 ## ExpandedSQLTranslator
 ```python
