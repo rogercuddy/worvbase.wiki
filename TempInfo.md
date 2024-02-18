@@ -1,7 +1,47 @@
+[TempDiff](#tempdiff)  
 [Feature Flags Manager](#featureflagmanager)  
 [Oracle Types 2 Sqlite](#oracle2sqlitetypes)  
 [Flask Skeleton Example](#flaskskeleton)  
 [Dynamic Template Example](#dyntemplate)  
+
+## TempDiff
+```bash
+#!/bin/bash
+
+# Function to compare files and output differences to output_file
+compare_files() {
+    local server_list=$1
+    local file_path=$2
+    local output_file=$3
+    local previous_file=""
+    local previous_server=""
+
+    for server in ${server_list[@]}; do
+        local tmp=$(mktemp -d)
+        local file=${tmp}/${server%%-*}-${file_path##*/}
+        scp -T ${server}:${file_path} ${file}
+        if [ -n "${previous_file}" ]; then
+            diff ${file} ${previous_file} > /dev/null
+            if [ $? -ne 0 ]; then
+                echo "Differences between ${server} and ${previous_server}:" >> ${output_file}
+                diff ${file} ${previous_file} >> ${output_file}
+                echo "" >> ${output_file}
+            fi
+        fi
+        previous_file=${file}
+        previous_server=${server}
+    done
+}
+
+# Main script
+server_list=("${@:1:$(($#-2))}")
+file_path=$1
+output_file=$2
+
+compare_files "${server_list[@]}" ${file_path} ${output_file}
+scp ${output_file} local_machine:output_directory
+
+```
 
 ## FlaskSkeleton
 ```python
