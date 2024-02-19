@@ -1,8 +1,48 @@
+[DictDig](#dictdig)  
 [TempDiff](#tempdiff)  
 [Feature Flags Manager](#featureflagmanager)  
 [Oracle Types 2 Sqlite](#oracle2sqlitetypes)  
 [Flask Skeleton Example](#flaskskeleton)  
 [Dynamic Template Example](#dyntemplate)  
+
+## DictDig
+```python
+def get_nested_value(dct, *keys, default=None):
+    """
+    Enhanced to handle lists within the nested structure. If a key is an integer, it attempts to treat
+    the current level as a list and access the corresponding index.
+
+    :param dct: The dictionary (or list) to search through.
+    :param keys: A sequence of keys/indices representing the path to the desired value.
+    :param default: The default value to return if the path is invalid.
+    :return: The value found at the given path, or the specified default if the path is invalid.
+    """
+    current_value = dct
+    for key in keys:
+        if isinstance(current_value, dict) and key in current_value:
+            current_value = current_value[key]
+        elif isinstance(current_value, list) and isinstance(key, int) and 0 <= key < len(current_value):
+            current_value = current_value[key]
+        else:
+            return default
+    return current_value
+
+# Example usage:
+nested_structure = {
+    'servers': [
+        {'name': 'server1', 'ip': '192.168.1.1'},
+        {'name': 'server2', 'ip': '192.168.1.2'}
+    ]
+}
+
+# Retrieve the IP of the second server
+server_ip = get_nested_value(nested_structure, 'servers', 1, 'ip', default='IP not found')
+print(server_ip)  # Output: '192.168.1.2'
+
+# Attempt to retrieve a value beyond the list bounds
+invalid_index = get_nested_value(nested_structure, 'servers', 10, default='not found')
+print(invalid_index)  # Output: 'not found'
+```
 
 ## TempDiff
 ```bash
