@@ -1,9 +1,22 @@
+[Minor Stuff](#minorstuff)  
 [Flask Show Headers](#flaskshowheaders)  
 [Expanded SQL Translator](#expandedsqltranslator)  
 [Sqlite3UDF](#sqlite3udf)  
 [SQL Transformer](#sqltransformer)  
 [Execute CMD](#execcmd)  
 [Execute CMD Tests](#exectest)  
+
+## MinorStuff
+```bash
+git branch --merged develop | while read branch; do
+    if [ "$(git log -1 --since='6 months ago' -s $branch)" = "" ]; then
+        echo -n "$branch, "
+        echo -n "Last commit date: $(git log -1 --format=%cd $branch), "
+        echo "Last committer: $(git log -1 --format='%cn <%ce>' $branch)"
+    fi
+done
+
+```
 
 ## FlaskShowHeaders
 ```python
