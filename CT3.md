@@ -1,3 +1,4 @@
+[Multi Host Diff](#multihostdiff)  
 [Minor Stuff](#minorstuff)  
 [Flask Show Headers](#flaskshowheaders)  
 [Expanded SQL Translator](#expandedsqltranslator)  
@@ -5,6 +6,79 @@
 [SQL Transformer](#sqltransformer)  
 [Execute CMD](#execcmd)  
 [Execute CMD Tests](#exectest)  
+
+## MultiHostDiff
+```python
+import os
+import difflib
+import paramiko
+from scp import SCPClient
+import itertools
+
+# Retrieve SSH credentials from environment variables
+username = os.getenv('USERNAME')
+password = os.getenv('P4PSR')
+
+# Define a function to generate the report in HTML format
+def generate_report(files):
+    # Create an HTML table structure for the report
+    report = "<html><body><table><tr><th>Host 1</th><th>Host 2</th><th>Difference</th></tr>"
+
+    # Iterate over each pair of hosts and generate the report
+    for host1, host2 in files.keys():
+        differences = difflib.HtmlDiff().make_table(files[(host1, host2)][host1], files[(host1, host2)][host2])
+        report += f"<tr><td>{host1}</td><td>{host2}</td><td>{differences}</td></tr>"
+
+    report += "</table></body></html>"
+    return report
+
+# Define a function to retrieve files from remote hosts
+def retrieve_files(hosts, local_dir):
+    files = {}
+
+    # Iterate over each pair of hosts
+    for host1, host2 in itertools.combinations(hosts, 2):
+        files[(host1, host2)] = {}
+
+        # Retrieve file from host1
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh.connect(hostname=host1, username=username, password=password)
+        scp = SCPClient(ssh.get_transport())
+        scp.get(remote_path='/path/to/file', local_path=f'{local_dir}/{host1}_file.txt')
+        scp.close()
+        ssh.close()
+
+        # Retrieve file from host2
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh.connect(hostname=host2, username=username, password=password)
+        scp = SCPClient(ssh.get_transport())
+        scp.get(remote_path='/path/to/file', local_path=f'{local_dir}/{host2}_file.txt')
+        scp.close()
+        ssh.close()
+
+        # Load file contents into memory
+        with open(f'{local_dir}/{host1}_file.txt', 'r') as f:
+            files[(host1, host2)][host1] = f.readlines()
+        with open(f'{local_dir}/{host2}_file.txt', 'r') as f:
+            files[(host1, host2)][host2] = f.readlines()
+
+    return files
+
+# Define a list of hosts
+hosts = ['192.168.1.100', '192.168.1.101', '192.168.1.102', '192.168.1.103', '192.168.1.104', '192.168.1.105']
+
+# Retrieve files from remote hosts
+files = retrieve_files(hosts, '/path/to/local/directory')
+
+# Generate the report in HTML format
+report = generate_report(files)
+
+# Print the report to the console
+print(report)
+```
+
 
 ## MinorStuff
 ```bash
