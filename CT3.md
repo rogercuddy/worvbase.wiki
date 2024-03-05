@@ -7,6 +7,28 @@
 [Execute CMD](#execcmd)  
 [Execute CMD Tests](#exectest)  
 
+## limites
+```text
+Concurrency and Parallelism:
+
+parallelism: Specifies the maximum number of tasks that can be executed in parallel across all running DAGs in Airflow.
+dag_concurrency: Sets the maximum number of task instances allowed to run concurrently within a single DAG in Airflow.
+worker_concurrency: Defines the maximum number of tasks that can be executed concurrently by a single Celery worker.
+Resource Allocation:
+
+executor_memory: Allocates memory to the Airflow executor process.
+worker_prefetch_multiplier: Determines the number of tasks that can be prefetched by a Celery worker process.
+worker_max_tasks_per_child: Sets the maximum number of tasks a Celery worker process can execute before it is replaced with a new worker process.
+Task Timeouts:
+
+task_timeout: Defines the maximum time a task can run before it is marked as failed or killed.
+dag_run_timeout: Specifies the maximum time a DAG run can execute before it is marked as failed or killed.
+Resource Monitoring:
+
+statsd_on: Enables integration with a StatsD server for monitoring Airflow and Celery metrics.
+statsd_host, statsd_port: Specifies the host and port of the StatsD server.
+```
+
 ## MultiHostDiff
 ```python
 import os
