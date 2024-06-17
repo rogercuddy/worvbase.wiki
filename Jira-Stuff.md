@@ -3,7 +3,7 @@
 # Examples  
 ## Acceptance
 ### Acceptance Criteria
-```
+
 #### Scenario 1: Successful Migration
 **Given** the PostgreSQL database version 12.5 is running and all necessary pre-migration steps (like backups and dependency checks) are completed,  
 **When** the database migration process is initiated to version 15.6,  
@@ -40,4 +40,3 @@
 **When** security compliance checks are performed,  
 **Then** the database must comply with all relevant security standards and policies,  
 **And** all existing security configurations (user roles, permissions, encryption) are maintained post-migration.
-```
