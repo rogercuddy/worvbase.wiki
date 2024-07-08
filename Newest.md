@@ -1,4 +1,4 @@
-[ReleaseMe](##releaseme)  
+[ReleaseMe](#releaseme)  
 [BBChange](#bbchange)  
 
 
