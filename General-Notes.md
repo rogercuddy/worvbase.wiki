@@ -1,4 +1,85 @@
 
+## Case review
+When writing a test case for review by someone unfamiliar with the specifics of the operating system, programming language, and data, it's important to include comprehensive and clear details. Here are the components that should be provided:
+
+Test Case Identifier:
+
+A unique identifier for the test case. This helps in tracking and referencing the test case easily.
+Test Case Title:
+
+A brief and descriptive title for the test case.
+Objective:
+
+A clear statement of what the test case is intended to verify. This should describe the purpose of the test in simple terms.
+Preconditions:
+
+Any preconditions or setup required before executing the test. This includes initial state of the system, data setup, and any necessary configurations.
+Test Data:
+
+Detailed description of the test data to be used, including specific values, formats, and any necessary metadata. This ensures the reviewer understands what data is needed and why.
+Test Steps:
+
+Step-by-step instructions on how to execute the test. Each step should be clear, concise, and include any necessary details to perform the action.
+Expected Results:
+
+The expected outcome of the test steps. This should describe what the system should do in response to the test steps, including any specific outputs, changes in state, or messages.
+Postconditions:
+
+Any cleanup or teardown steps required after the test is executed. This ensures the system is left in a consistent state for subsequent tests.
+Assumptions and Dependencies:
+
+Any assumptions made during the creation of the test case, such as assumed system behavior or dependencies on other components or services.
+Test Environment:
+
+A description of the test environment, including hardware, software, network configurations, and any other relevant details. Even though the reviewer might not know the specifics, this helps in understanding the context of the test.
+Additional Notes:
+
+Any additional information that might be useful for understanding or executing the test case. This could include diagrams, screenshots, or references to related documentation.
+Author and Date:
+
+The name of the person who wrote the test case and the date it was written or last updated.
+Example of a Test Case
+Test Case Identifier:
+TC-001
+
+Test Case Title:
+Verify User Login Functionality
+
+Objective:
+To verify that a user can successfully log into the system using valid credentials.
+
+Preconditions:
+The user must have a valid account in the system.
+The system must be up and running.
+The login page must be accessible.
+Test Data:
+Username: testuser
+Password: P@ssw0rd
+Test Steps:
+Navigate to the login page.
+Enter the username "testuser" in the username field.
+Enter the password "P@ssw0rd" in the password field.
+Click the "Login" button.
+Expected Results:
+The user is redirected to the dashboard page.
+The welcome message "Welcome, testuser" is displayed on the dashboard.
+The user's session is active and valid.
+Postconditions:
+The user is logged out of the system.
+Assumptions and Dependencies:
+It is assumed that the login page is functioning correctly.
+The test depends on the authentication service being available.
+Test Environment:
+Web browser: Chrome 91.0
+Operating System: Windows 10
+Network: Local intranet
+Additional Notes:
+Refer to the "User Authentication" section in the system documentation for more details on the login process.
+Author and Date:
+Author: Rog
+Date: 2024-07-17
+By including these components, the test case becomes comprehensive and understandable, allowing the reviewer to evaluate it effectively regardless of their familiarity with the specifics.
+
 
 ## Mocking vs Monkey Patching
 
