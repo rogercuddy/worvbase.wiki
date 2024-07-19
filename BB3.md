@@ -217,4 +217,13 @@ convert_and_set_permissions() {
     fi
   done
 }
+
+function is_color_capable() {
+    if [ -t 1 ] && [ -n "$TERM" ] && [ "$TERM" != "dumb" ] && command -v tput >/dev/null && tput colors >/dev/null 2>&1; then
+        return 0  # True, the terminal supports color
+    else
+        return 1  # False, the terminal does not support color
+    fi
+}
+
 ```
