@@ -1,4 +1,14 @@
 
+## ShowColors
+```bash
+for i in {0..255}; do
+    printf "\e[38;5;${i}m%3d" $i
+    if (( $i == 15 )) || (( $i > 15 )) && (( ($i-15) % 6 == 0 )); then
+        echo; echo
+    fi
+done
+```
+
 ## ReleaseIDW
 ```bash
 #!/bin/bash
