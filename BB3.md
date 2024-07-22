@@ -1,7 +1,7 @@
 [Library Functions](#libfuncs)  
 
 ## LibFuncs
-```
+```bash
 ###############################
 # Function: log_message
 # Description: Logs a message with a timestamp to both stdout and a log file if specified.
