@@ -1,7 +1,7 @@
 [New Library Functions](#newlibfuncs)  
 [Library Functions](#libfuncs)  
 
-##NewLibFuncs
+## NewLibFuncs
 ```bash
 #!/bin/bash
 
