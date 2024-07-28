@@ -1,4 +1,110 @@
+[New Library Functions](#newlibfuncs)  
 [Library Functions](#libfuncs)  
+
+##NewLibFuncs
+```bash
+#!/bin/bash
+
+# Define log levels
+DEBUG=0
+INFO=1
+WARNING=2
+ERROR=3
+
+# Default log level
+LOG_LEVEL=$DEBUG
+
+# Colors for terminal output
+if tput setaf 1 &>/dev/null; then
+    COLOR_DEBUG=$(tput setaf 2)    # Green
+    COLOR_INFO=$(tput setaf 4)     # Blue
+    COLOR_WARNING=$(tput setaf 3)  # Yellow
+    COLOR_ERROR=$(tput setaf 1)    # Red
+    COLOR_RESET=$(tput sgr0)
+else
+    COLOR_DEBUG=""
+    COLOR_INFO=""
+    COLOR_WARNING=""
+    COLOR_ERROR=""
+    COLOR_RESET=""
+fi
+
+# Default log file (can be changed using set_log_file function)
+LOG_FILE=""
+
+# Function to set log file
+set_log_file() {
+    LOG_FILE="$1"
+}
+
+# Function to log messages
+log_message() {
+    local log_level=$1
+    shift
+    local log_message="$@"
+
+    local timestamp=$(date +"%Y-%m-%d %H:%M:%S")
+    local color=""
+    local level_string=""
+
+    case $log_level in
+        $DEBUG)
+            color=$COLOR_DEBUG
+            level_string="DEBUG"
+            ;;
+        $INFO)
+            color=$COLOR_INFO
+            level_string="INFO"
+            ;;
+        $WARNING)
+            color=$COLOR_WARNING
+            level_string="WARNING"
+            ;;
+        $ERROR)
+            color=$COLOR_ERROR
+            level_string="ERROR"
+            ;;
+        *)
+            color=$COLOR_RESET
+            level_string="UNKNOWN"
+            ;;
+    esac
+
+    # Log to terminal with color if supported
+    echo -e "${color}${timestamp} [${level_string}] ${log_message}${COLOR_RESET}"
+
+    # Log to file without color
+    if [ -n "$LOG_FILE" ]; then
+        echo "${timestamp} [${level_string}] ${log_message}" >> "$LOG_FILE" 2>/dev/null || true
+    fi
+}
+
+# Wrapper functions for different log levels
+log_debug() {
+    [ $LOG_LEVEL -le $DEBUG ] && log_message $DEBUG "$@"
+}
+
+log_info() {
+    [ $LOG_LEVEL -le $INFO ] && log_message $INFO "$@"
+}
+
+log_warning() {
+    [ $LOG_LEVEL -le $WARNING ] && log_message $WARNING "$@"
+}
+
+log_error() {
+    log_message $ERROR "$@"
+}
+
+# Example usage:
+# set_log_file "/path/to/logfile.log"
+# log_debug "This is a debug message"
+# log_info "This is an info message"
+# log_warning "This is a warning message"
+# log_error "This is an error message"
+
+```
+
 
 ## LibFuncs
 ```bash
