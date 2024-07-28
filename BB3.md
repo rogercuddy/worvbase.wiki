@@ -96,7 +96,13 @@ log_error() {
     log_message $ERROR "$@"
 }
 
+# Default log function (uses DEBUG level)
+log() {
+    log_debug "$@"
+}
+
 # Example usage:
+# log "This is a default debug message"
 # set_log_file "/path/to/logfile.log"
 # log_debug "This is a debug message"
 # log_info "This is an info message"
