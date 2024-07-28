@@ -1,5 +1,16 @@
+[Source Check](#sourceCheck)  
 [New Library Functions](#newlibfuncs)  
 [Library Functions](#libfuncs)  
+
+## SourceCheck
+```bash
+# Check if the script is being sourced or executed
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    echo "This script must be sourced, not executed."
+    echo "Usage: source ${0}"
+    exit 1
+fi
+```
 
 ## NewLibFuncs
 ```bash
