@@ -1,6 +1,55 @@
+[Check n Set perms release](#checksetperms)  
 [Source Check](#sourceCheck)  
 [New Library Functions](#newlibfuncs)  
 [Library Functions](#libfuncs)  
+
+## CheckSetPerms
+```bash
+###################
+###############################
+# Function: check_and_set_group_write_perms
+# Description: Checks if the user has write permissions to a file, including verifying directory permissions. 
+#              If write permissions are lacking, it attempts to set group write permissions via ssh to the owner.
+#
+# Usage: check_and_set_group_write_perms <file_path>
+#
+# Arguments:
+#   $1 - The path to the file to check and potentially modify permissions
+#
+# Assumptions:
+#   - Script is run as a user who shares group membership with the file owner.
+#   - Default SSH key allows passwordless access to the file owner's account on localhost.
+#
+# Output:
+#   Prints messages indicating the status of permissions and actions taken.
+#
+# Example:
+#   check_and_set_group_write_perms "/path/to/your/file.txt"
+###############################
+check_and_set_group_write_perms() {
+  local file="$1"
+  local owner=$(stat -c '%U' "$file")
+
+  # Check if the user has write permissions to the file
+  if ! [ -w "$file" ]; then
+    echo "User $USER does not have write permissions to $file."
+
+    # Check if the user can write to the directory
+    if ! [ -w "$(dirname "$file")" ]; then
+      echo "User $USER also lacks write permissions to the directory."
+      echo "Requesting directory write permissions from owner..."
+      # Use ssh to execute a command as the file owner to set group write permissions on the directory
+      ssh "$owner" "chmod -R g+w \"$(dirname "$file")\""
+    fi
+
+    echo "Requesting file write permissions from owner..."
+    # Use ssh to execute a command as the file owner to set group write permissions on the file
+    ssh "$owner" "chmod g+w \"$file\""
+  else
+    echo "User $USER already has write permissions to $file."
+  fi
+}
+```
 
 ## SourceCheck
 ```bash
