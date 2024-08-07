@@ -1,8 +1,135 @@
+[Execute command](#executecommand)  
+[Execute with retry](#executewithretry)  
 [Check n Set perms 2](#checksetperms2)  
 [Check n Set perms release](#checksetperms)  
 [Source Check](#sourceCheck)  
 [New Library Functions](#newlibfuncs)  
 [Library Functions](#libfuncs)  
+
+## ExecuteCommand
+```bash
+# Execute a command and capture its output and exit code
+#
+# This function executes a given command, captures its standard output and
+# standard error, and returns the exit code. It also stores the captured
+# output in a global variable for later use.
+#
+# Usage: execute_and_capture "command [args]"
+#
+# Arguments:
+#   $1 - The command to execute, including any arguments
+#
+# Global variables:
+#   function_output - Used to store the captured output of the command
+#
+# Returns:
+#   The exit code of the executed command
+#
+# Side effects:
+#   - Sets the global variable 'function_output' with the command's output
+#   - Prints error messages to stderr if the command fails
+#
+# Example:
+#   execute_and_capture "ls -l /nonexistent"
+#   if [ $? -ne 0 ]; then
+#       echo "Command failed"
+#   else
+#       echo "Command succeeded. Output:"
+#       echo "$function_output"
+#   fi
+execute_and_capture() {
+    local command="$1"
+    local output
+    local exit_code
+
+    {
+        read -r -d '' output
+        exit_code=$?
+    } < <(eval "$command" 2>&1)
+
+    function_output="$output"
+
+    if [ $exit_code -ne 0 ]; then
+        echo "Error: Command '$command' failed with exit code $exit_code" >&2
+        echo "Output:" >&2
+        echo "$output" >&2
+        return $exit_code
+    else
+        return 0
+    fi
+}
+```
+
+## ExecuteWithRetry
+```bash
+# Execute a command with retry and capture its output and exit code
+#
+# This function executes a given command, captures its standard output and
+# standard error, and returns the exit code. It will retry the command a 
+# specified number of times if it fails, with a configurable delay between attempts.
+#
+# Usage: execute_and_capture_with_retry "command [args]" [max_attempts] [sleep_seconds]
+#
+# Arguments:
+#   $1 - The command to execute, including any arguments
+#   $2 - (Optional) Maximum number of attempts (default: 3)
+#   $3 - (Optional) Seconds to sleep between attempts (default: 5)
+#
+# Global variables:
+#   function_output - Used to store the captured output of the command
+#
+# Returns:
+#   The exit code of the executed command (0 if successful, non-zero if all attempts fail)
+#
+# Side effects:
+#   - Sets the global variable 'function_output' with the command's output
+#   - Prints error messages to stderr if the command fails
+#   - Prints retry information to stderr when retrying
+#
+# Example:
+#   execute_and_capture_with_retry "curl http://example.com" 5 10
+#   if [ $? -eq 0 ]; then
+#       echo "Command succeeded. Output:"
+#       echo "$function_output"
+#   else
+#       echo "Command failed after all retry attempts"
+#   fi
+execute_and_capture_with_retry() {
+    local command="$1"
+    local max_attempts="${2:-3}"
+    local sleep_seconds="${3:-5}"
+    local output
+    local exit_code
+    local attempt=1
+
+    while [ $attempt -le $max_attempts ]; do
+        {
+            read -r -d '' output
+            exit_code=$?
+        } < <(eval "$command" 2>&1)
+
+        function_output="$output"
+
+        if [ $exit_code -eq 0 ]; then
+            return 0
+        else
+            echo "Attempt $attempt failed. Exit code: $exit_code" >&2
+            echo "Output:" >&2
+            echo "$output" >&2
+            
+            if [ $attempt -lt $max_attempts ]; then
+                echo "Retrying in $sleep_seconds seconds..." >&2
+                sleep $sleep_seconds
+            fi
+        fi
+
+        ((attempt++))
+    done
+
+    echo "Error: Command '$command' failed after $max_attempts attempts" >&2
+    return $exit_code
+}
+```
 
 ## CheckSetPerms2
 ```bash
