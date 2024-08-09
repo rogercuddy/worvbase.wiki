@@ -1,8 +1,44 @@
+[Prevent CP Errors](#preventcperrors)  
 [Possible Edge Cases](#possibleedgecases)  
 [Version Skipping](#versionskipping)  
 [Python Iteration](#pythoniterationofcommits)  
 [Shell Iteration ](#shelliterationofcommits)  
 [Kahuna](#kahuna)  
+
+## PreventCPErrors
+```bash
+#!/bin/bash
+
+# Function to execute command and capture output
+execute_command() {
+    local cmd="$1"
+    local output
+    local exit_status
+
+    # Execute command and capture output and exit status
+    output=$(eval "$cmd" 2>&1)
+    exit_status=$?
+
+    # Print command, output, and exit status
+    echo "Command: $cmd"
+    echo "Output:"
+    echo "$output"
+    echo "Exit status: $exit_status"
+    echo "----------------------------------------"
+}
+
+# Main script execution
+main() {
+    # Add your commands here, one per line
+    execute_command "ls -l"
+    execute_command "echo 'Hello, World!'"
+    execute_command "nonexistent_command"
+    # Add more commands as needed
+}
+
+# Run the main function
+main
+```
 
 ## PossibleEdgeCases
 1. Partial Process Completion:
