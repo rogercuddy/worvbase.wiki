@@ -1,3 +1,4 @@
+```text
 Check Permissions:
 
 After determining the file action (delete, update, copy), the system checks if the current user has the necessary write permissions.
@@ -24,6 +25,7 @@ If any operation fails, this use case logs the failure and stops the process.
 Report Status:
 
 A final report is generated, summarizing the success or failure of the entire process.
+```
 
 ```text
                     +--------------------------+
