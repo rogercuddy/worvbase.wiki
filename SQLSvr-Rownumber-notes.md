@@ -1,3 +1,29 @@
+Check Permissions:
+
+After determining the file action (delete, update, copy), the system checks if the current user has the necessary write permissions.
+If permissions are granted, the system proceeds with the file operation.
+SSH to Owner (Set Permissions):
+
+If the current user lacks permissions, the system attempts to SSH into the owner’s ID and set the necessary group-level write permissions.
+Once permissions are set, the system retries the file operation (delete or update).
+Handle Failures:
+
+If any file operation fails (e.g., SSH fails or permissions can't be set), the process stops, logs the failure, and reports what was successfully completed up to that point.
+Log Operations:
+
+Every major step (permissions check, SSH operation, file handling) is logged.
+Retry File Operation:
+
+After setting permissions via SSH, the system retries the file operation (delete or update).
+Finalize Release:
+
+At the end of file handling, the system finalizes the release by checking shebang lines, setting executables, and removing write permissions as necessary.
+Handle Process Failure:
+
+If any operation fails, this use case logs the failure and stops the process.
+Report Status:
+
+A final report is generated, summarizing the success or failure of the entire process.
 
 ```text
                     +--------------------------+
