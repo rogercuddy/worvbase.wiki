@@ -1,3 +1,98 @@
+```bash
+################################
+# Function: check_and_set_group_write_perms
+# Description: Checks if the user has write permissions to a file and its directory.
+#              If not, it sets group write permissions:
+#              - Directly if the current user is the file owner
+#              - Using SSH to set permissions as the file owner if not
+#
+# Usage: check_and_set_group_write_perms <file_path>
+#
+# Arguments:
+#   $1 - The full path to the file to check and potentially modify permissions
+#
+# Environment Variables:
+#   USER - The current user running the script (automatically set by the system)
+#
+# Output:
+#   Logs status messages using log_message function
+#   Modifies file and/or directory permissions if necessary
+#
+# Assumptions:
+#   - Script is run as user 'xyz'
+#   - User 'xyz' has SSH access to the file owner's account on localhost using default private key
+#   - User 'xyz' and the file owner share the same groups
+#
+# Example:
+#   check_and_set_group_write_perms "/path/to/your/file.txt"
+################################
+# shellcheck disable=SC2029
+check_and_set_group_write_perms() {
+    local file="$1"
+    # Check if file exists
+    if [[ ! -e "$file" ]]; then
+        log_error "Error: File '$file' does not exist."
+        return 1
+    fi
+    
+    local owner
+    local is_directory=false
+    owner=$(stat -c '%U' "$file")
+    # Check if it's a directory
+    if [[ -d "$file" ]]; then
+        is_directory=true
+    fi
+    
+    # Check if current user is the owner
+    if [[ "$USER" == "$owner" ]]; then
+        if [[ ! -w "$file" ]]; then
+            log_debug "User $USER owns the file but doesn't have write permissions. Setting permissions directly."
+            if $is_directory ; then
+                chmod g+w "$file" && find "$file" -type d -exec chmod g+wx {} +
+            else
+                chmod g+w "$file"
+            fi
+            log_info "Successfully set group write permissions on $file."
+        else
+            log_debug "User $USER already has write permissions to $file."
+        fi
+    else
+        # Existing logic for when the user is not the owner
+        if [[ ! -w "$file" ]]; then
+            log_debug "User $USER does not have write permissions to $file."
+            if [[ ! -w "$(dirname "$file")" ]]; then
+                log_info "User $USER also lacks write permissions to the parent directory."
+                log_info "Requesting parent directory write permissions from owner..."
+                if ssh "${owner}@localhost" "chmod g+w '$(dirname "$file")'" ; then
+                    log_info "Successfully set group write permissions on parent directory."
+                else
+                    log_info "Failed to set group write permissions on parent directory."
+                    return 1
+                fi
+            fi
+            
+            log_info "Requesting write permissions from owner..."
+            local chmod_cmd="chmod g+w '$file'"
+            if $is_directory ; then
+                chmod_cmd="chmod g+w '$file' && find '$file' -type d -exec chmod g+wx {} +"
+            fi
+            if ssh "${owner}@localhost" "$chmod_cmd" ; then
+                log_info "Successfully set group write permissions on $file."
+            else
+                log_error "Failed to set group write permissions on $file."
+                return 1
+            fi
+        else
+            log_debug "User $USER already has write permissions to $file."
+        fi
+    fi
+    
+    return 0
+}
+```
+
+
+
 ```text
 Check Permissions:
 
