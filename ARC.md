@@ -1,4 +1,4 @@
-
+[Prefix change machine](#prefixchangemachine)  
 [Fixup](#fixup)  
 [SubcommandsExample](#subcommadsexample)  
 [SubcommandsTests](#subcommandstests)  
@@ -6,6 +6,15 @@
 [GeneratePlaceholderString](##generateplaceholderstring)  
 [ContainerUtility1](##containerutility1)  
 [FilterDictByList](##filterdictbylist)  
+
+## PrefixChangeMachine
+```bash
+autorep -J ${PREFIX}* -q | grep "^insert_job" | awk '{print $2}' | while read jobname; do
+    echo "update_job: $jobname"
+    echo "machine: NEW_MACHINE_NAME"
+    echo ""
+done > update_machine.jil
+```
 
 
 ## Fixup
