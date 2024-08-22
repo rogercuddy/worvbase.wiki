@@ -1,4 +1,105 @@
+[Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
+
+## GitUtil1
+```bash
+#!/bin/bash
+#===============================================================================
+#
+#          FILE: git_pull_with_retry.sh
+#
+#   DESCRIPTION: This script attempts to pull the latest changes from a remote
+#                Git branch. If the pull fails due to local changes, it stashes
+#                the changes, retries the pull, and optionally re-applies the
+#                stashed changes if the retry is successful.
+#
+#       OPTIONS: Requires the branch name to be specified as an argument.
+#  REQUIREMENTS: Git must be installed and configured with the appropriate
+#                remote origin set up.
+#         NOTES: Ensure that the working directory is clean if you do not want
+#                the stash pop to be applied automatically after a successful pull.
+#       VERSION: 1.0
+#       CREATED: 08/22/2024
+#      REVISION: ---
+#      AUTHOR: Your Name (YourEmail@example.com)
+#
+#===============================================================================
+
+# Function to perform a git pull
+# Usage: git_pull "$branch"
+# Arguments:
+#   $1 - The name of the branch to pull
+# Outputs:
+#   Captures any error message from the git pull command and returns it
+# Returns:
+#   0 if the pull is successful, 1 otherwise
+git_pull() {
+    local branch=$1
+    local error
+    if ! error=$(git pull origin "$branch" 2>&1); then
+        echo "$error"
+        return 1
+    fi
+    return 0
+}
+
+# Function to stash changes
+# Usage: stash_changes
+# This function stashes any local changes (including untracked files)
+# and logs the details of the stashed changes.
+stash_changes() {
+    git stash --include-untracked > /dev/null
+    local stash_message
+    stash_message=$(git stash list -1)
+    log_info "Stashed Changes: ${stash_message}"
+}
+
+# Main function to perform a pull with retry logic
+# Usage: perform_pull_with_retry "$branch"
+# Arguments:
+#   $1 - The name of the branch to pull
+# This function attempts to pull from the specified branch. If the pull fails due
+# to local changes, it stashes the changes and retries the pull. If the pull is
+# successful after stashing, it optionally re-applies the stashed changes.
+perform_pull_with_retry() {
+    local branch=$1
+    local error_message
+
+    # First attempt to pull
+    if ! error_message=$(git_pull "$branch"); then
+        log_error "Failed to pull branch ${branch}\n\t${error_message}"
+        log_info "Checking for local changes to stash..."
+
+        # Only stash if there are local changes
+        if git diff --quiet && git diff --cached --quiet; then
+            log_info "No changes to stash. Exiting."
+            exit 1
+        fi
+
+        log_info "Stashing changes and retrying pull..."
+        stash_changes
+
+        # Retry the pull
+        if ! error_message=$(git_pull "$branch"); then
+            log_error "git pull still failed after stashing: ${error_message}"
+            exit 1
+        fi
+
+        log_info "Pull successful after stashing. Reapplying stash..."
+        git stash pop > /dev/null
+    else
+        log_info "Pull successful on first attempt."
+    fi
+}
+
+# Execute the function with the desired branch
+# Ensure that the branch variable is set and passed to the function
+if [[ -z "$BRANCH" ]]; then
+    log_error "No branch specified. Please set the BRANCH variable."
+    exit 1
+fi
+
+```
 
 ## LogLib
 ```bash
