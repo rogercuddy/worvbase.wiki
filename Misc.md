@@ -1,5 +1,58 @@
+[Bash script header](#bashscriptheader)  
 [Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
+
+## BashScriptHeader
+```bash
+#!/bin/bash
+
+# =====================================================
+# File:        backup_script.sh
+# Description: Performs automated backups of specified directories
+# Author:      Jane Doe <jane.doe@example.com>
+# Date:        2024-08-23
+# Version:     1.2.3
+# =====================================================
+
+# Usage: ./backup_script.sh [OPTIONS] SOURCE_DIR DEST_DIR
+#
+# Options:
+#   -c, --compress    Compress the backup using gzip
+#   -e, --exclude     Specify files or directories to exclude (comma-separated)
+#   -h, --help        Display this help message and exit
+#
+# Examples:
+#   ./backup_script.sh /home/user /mnt/backup
+#   ./backup_script.sh -c -e "*.log,temp" /var/www /mnt/backup
+
+# Dependencies:
+#   - rsync (v3.1.0 or later)
+#   - gzip (optional, for compression)
+
+# Exit codes:
+#   0 - Successful execution
+#   1 - Invalid arguments
+#   2 - Source directory not found
+#   3 - Destination directory not writable
+
+# Changelog:
+# v1.2.3 (2024-08-23) - Added exclusion option
+# v1.2.2 (2024-07-15) - Fixed compression bug
+# v1.2.1 (2024-06-30) - Improved error handling
+
+# TODO:
+# - Add support for incremental backups
+# - Implement email notifications on completion
+
+# Configure script behavior
+set -o errexit   # Exit on error
+set -o pipefail  # Exit if any command in a pipeline fails
+set -o nounset   # Exit if undefined variable is used
+
+# Main script logic begins here
+# ...
+
+```
 
 ## GitUtil1
 ```bash
