@@ -1,6 +1,38 @@
+[Map Vim Font Size ](#vimfontsize)  
 [Bash script header](#bashscriptheader)  
 [Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
+
+## VimFontSize
+```vim
+" Increase font size
+nnoremap <C-=> :call AdjustFontSize(1)<CR>
+
+" Decrease font size
+nnoremap <C--> :call AdjustFontSize(-1)<CR>
+
+" Reset font size to default
+nnoremap <C-0> :call ResetFontSize()<CR>
+
+" Function to adjust font size
+function! AdjustFontSize(delta)
+    let l:current_font = &guifont
+    " Extract the current font size
+    let l:current_size = matchstr(l:current_font, '\d\+')
+    " Compute the new font size
+    let l:new_size = l:current_size + a:delta
+    " Replace the old font size with the new one
+    let &guifont = substitute(l:current_font, '\d\+', l:new_size, '')
+endfunction
+
+" Function to reset font size to default
+function! ResetFontSize()
+    " Set the guifont to a default size, e.g., 12
+    let &guifont = substitute(&guifont, '\d\+', '12', '')
+endfunction
+
+```
+
 
 ## BashScriptHeader
 ```bash
