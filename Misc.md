@@ -1,7 +1,30 @@
+[Example Story/AC](#example1)  
 [Map Vim Font Size ](#vimfontsize)  
 [Bash script header](#bashscriptheader)  
 [Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
+
+## Example1
+```
+give an example of a story for an engineer to verify that a production file deployment matches the expected state againt bitbucket version
+
+User Story for Verifying Production Deployment
+User Story
+Title: Verify Production Deployment
+
+As an engineer, I want to verify that the production file deployment matches the expected state against the Bitbucket version, so that I can ensure the integrity and consistency of the deployed application.
+
+Acceptance Criteria
+Given that the application is deployed in the production environment,
+When I compare the deployed files with the Bitbucket repository,
+Then the files in production should match the latest committed version in Bitbucket.
+Steps to Verify
+Access Production Environment: Log in to the production server where the application is deployed.
+Clone Bitbucket Repository: Clone the relevant branch of the Bitbucket repository to a local directory.
+Compare Files: Use a file comparison tool to compare the files in the production directory with the files in the cloned Bitbucket repository.
+Identify Differences: Identify any differences between the two sets of files.
+Resolve Issues: If there are discrepancies, investigate and resolve them to ensure the production environment matches the expected state.
+```
 
 ## VimFontSize
 ```vim
