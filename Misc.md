@@ -1,8 +1,53 @@
+[Shell Fragments 1](#shellfragments1)  
 [Example Story/AC](#example1)  
 [Map Vim Font Size ](#vimfontsize)  
 [Bash script header](#bashscriptheader)  
 [Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
+
+## ShellFragments1
+```bash
+# Function to find and source a .profile file
+source_profile() {
+    # Array of possible profile paths
+    local profiles=(
+        "/home/${USER}/.profile"
+        "/cdwapps/CDW/lib/profile/.profile"
+        "${dir_path}/.profile"
+    )
+
+    # Iterate over the array and source the first existing profile
+    for profile_path in "${profiles[@]}"; do
+        if [[ -f "$profile_path" ]]; then
+            # shellcheck disable=SC1090
+            source "$profile_path"
+            echo "Sourced profile from $profile_path"
+            return 0
+        fi
+    done
+
+    # Check for Windows-specific profile sourcing
+    if [[ -n "$IS_WINDOWS" ]]; then
+        # shellcheck disable=SC1091
+        source "${dir_path}/.profile"
+        echo "Sourced profile from script dir ${dir_path}"
+        return 0
+    fi
+
+    # If no profiles are found, exit with an error
+    echo "Could not find a profile to source. Will fail process!"
+    exit 1
+}
+
+# Setup path variables for use later
+full_path=$(realpath "$0")
+dir_path=$(dirname "$full_path")
+script_name=$(basename "$full_path")
+
+# Call the function to source the profile
+source_profile
+
+```
 
 ## Example1
 ```
