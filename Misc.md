@@ -1,9 +1,100 @@
+[Find profile](#findprofile)  
 [Shell Fragments 1](#shellfragments1)  
 [Example Story/AC](#example1)  
 [Map Vim Font Size ](#vimfontsize)  
 [Bash script header](#bashscriptheader)  
 [Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
+
+## FindProfile
+```bash
+# Function: load_profile
+# Description: Attempts to load a profile file from various predefined locations.
+#              It sets up environment variables and handles different OS types.
+#
+# Usage: load_profile [script_path]
+#
+# Parameters:
+#   script_path (optional): Path to the script. If not provided, defaults to $0.
+#
+# Returns:
+#   0 if a profile is successfully loaded
+#   1 if no profile could be found or if there was an error sourcing the profile
+#
+# Global variables set:
+#   ENVIRONMENT: Set to "dev" if not on Linux
+#   IS_WINDOWS: Set to "true" if not on Linux
+#   PROFILE_PATH: Set to the path of the successfully loaded profile
+#
+# Note: This function assumes it's being called from the main script, not a sourced library.
+load_profile() {
+    # Setup path variables for use later
+    # $0 refers to the main script path, not this library file if sourced
+    local full_path="${1:-$0}"
+    local dir_path=$(dirname "$full_path")
+    local script_name=$(basename "$full_path")
+
+    # Ensure USER is set, default to "cdw35002" if not
+    [[ -z "${USER}" ]] && export USER="cdw35002" && echo "Had to set the USER to ${USER}"
+
+    # Determine OS type
+    local os_type=$(uname -s)
+    if [[ "${os_type}" != "Linux" ]]; then
+        ENVIRONMENT="dev"
+        IS_WINDOWS="true"
+    fi
+
+    # Define profile paths based on OS type
+    local profile_paths=()
+    if [[ "$IS_WINDOWS" == "true" ]]; then
+        profile_paths=(
+            "${dir_path}/.profile"
+            "${dir_path}/../.profile"
+            "${dir_path}/lib/.profile"
+        )
+    else
+        profile_paths=(
+            "/home/${USER}/.profile"
+            "/cdapps/CDW/lib/profile/.profile"
+            "${dir_path}/.profile"
+            "${dir_path}/../ini/.profile"
+            "${dir_path}/../.profile"
+            "${dir_path}/lib/.profile"
+        )
+    fi
+
+    # Attempt to find and source a profile file
+    local PROFILE_PATH=""
+    for profile_path in "${profile_paths[@]}"; do
+        echo "Checking for profile at: ${profile_path}"
+        if [[ -f "${profile_path}" ]]; then
+            echo "Found a profile at ${profile_path}"
+            # Disable shellcheck warning for sourcing dynamic file
+            # shellcheck disable=SC1090
+            if ! source "${profile_path}"; then
+                echo "ERROR: could not source ${profile_path}"
+                return 1
+            else
+                echo -e "\tProfile loaded from ${profile_path}\n"
+                PROFILE_PATH="${profile_path}"
+                break
+            fi
+        else
+            echo -e "\t${profile_path} not found\n"
+        fi
+    done
+
+    # Check if a profile was successfully loaded
+    if [[ -z "$PROFILE_PATH" ]]; then
+        echo "ERROR: Could not find a profile at any location"
+        return 1
+    fi
+
+    # Profile successfully loaded
+    return 0
+}
+
+```
 
 ## ShellFragments1
 ```bash
