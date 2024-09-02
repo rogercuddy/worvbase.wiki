@@ -1,3 +1,4 @@
+[Set X Shebang](#setxshebang)  
 [Find profile](#findprofile)  
 [Shell Fragments 1](#shellfragments1)  
 [Example Story/AC](#example1)  
@@ -5,6 +6,112 @@
 [Bash script header](#bashscriptheader)  
 [Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
+
+
+## SetXShebang
+```bash
+set_executable_for_shebang() {
+    local dir="$1"
+    local no_permission=()
+    local converted_files=()
+
+    if [ ! -d "$dir" ]; then
+        echo "Error: '$dir' is not a valid directory."
+        return 1
+    }
+
+    while IFS= read -r -d '' file; do
+        if [ -f "$file" ]; then
+            # Check for Windows line endings
+            if file "$file" | grep -q "CRLF line terminators"; then
+                if sed -i 's/\r$//' "$file" 2>/dev/null; then
+                    converted_files+=("$file")
+                else
+                    no_permission+=("$file (line ending conversion failed)")
+                fi
+            fi
+
+            # Check for shebang and set executable
+            if head -n1 "$file" | grep -q '^#!'; then
+                if ! chmod +x "$file" 2>/dev/null; then
+                    no_permission+=("$file (chmod failed)")
+                fi
+            fi
+        fi
+    done < <(find "$dir" -type f -print0)
+
+    if [ ${#converted_files[@]} -gt 0 ]; then
+        echo "The following files were converted from Windows to Unix line endings:"
+        printf '%s\n' "${converted_files[@]}"
+    fi
+
+    if [ ${#no_permission[@]} -gt 0 ]; then
+        echo "The following files had permission issues:"
+        printf '%s\n' "${no_permission[@]}"
+    fi
+}
+
+# test function
+#!/bin/bash
+
+# Create test directory
+test_dir="TestShebangFunc"
+mkdir -p "$test_dir"
+
+# Function to create a file with specific content and line ending
+create_file() {
+    local filename="$1"
+    local content="$2"
+    local line_ending="$3"
+
+    if [ "$line_ending" = "windows" ]; then
+        echo -en "$content\r\n" > "$filename"
+    else
+        echo -n "$content" > "$filename"
+    fi
+}
+
+# Create test files
+cd "$test_dir"
+
+# 1. File with shebang, Unix line endings
+create_file "unix_shebang.sh" "#!/bin/bash\necho 'Hello, World!'" "unix"
+
+# 2. File with shebang, Windows line endings
+create_file "windows_shebang.sh" "#!/bin/bash\r\necho 'Hello, World!'" "windows"
+
+# 3. File without shebang, Unix line endings
+create_file "unix_no_shebang.txt" "This is a regular file." "unix"
+
+# 4. File without shebang, Windows line endings
+create_file "windows_no_shebang.txt" "This is a regular file with Windows line endings." "windows"
+
+# 5. Empty file
+touch "empty_file.txt"
+
+# 6. File with shebang, mixed line endings
+create_file "mixed_line_endings.sh" "#!/bin/bash\necho 'Line 1'\r\necho 'Line 2'" "unix"
+
+# 7. File with non-standard shebang
+create_file "python_script.py" "#!/usr/bin/env python3\nprint('Hello from Python!')" "unix"
+
+# 8. File with shebang, no execute permission
+create_file "no_exec_perm.sh" "#!/bin/bash\necho 'No execute permission'" "unix"
+chmod -x "no_exec_perm.sh"
+
+# 9. File with shebang, no write permission (root ownership required)
+create_file "no_write_perm.sh" "#!/bin/bash\necho 'No write permission'" "unix"
+sudo chown root:root "no_write_perm.sh"
+sudo chmod 544 "no_write_perm.sh"
+
+# 10. Symbolic link to a file with shebang
+ln -s "unix_shebang.sh" "symlink_to_shebang.sh"
+
+echo "Test files created in $test_dir"
+ls -l
+file *
+
+```
 
 ## FindProfile
 ```bash
