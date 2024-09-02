@@ -10,22 +10,27 @@
 
 ## SetXShebang
 ```bash
+#!/bin/bash
+
 # Function: set_executable_for_shebang
 # Description: Iterates over files in a given directory, converts Windows line endings to Unix,
 #              and sets executable permissions for files with a shebang.
 # Arguments:
 #   $1 - Directory path to process
 # Usage: set_executable_for_shebang "/path/to/directory"
+
 set_executable_for_shebang() {
     local dir="$1"
     local no_permission=()
     local converted_files=()
 
+    # Check if the provided path is a valid directory
     if [ ! -d "$dir" ]; then
         echo "Error: '$dir' is not a valid directory."
         return 1
-    }
+    fi
 
+    # Iterate over all files in the directory and subdirectories
     while IFS= read -r -d '' file; do
         if [ -f "$file" ]; then
             # Check for Windows line endings
@@ -37,7 +42,7 @@ set_executable_for_shebang() {
                 fi
             fi
 
-            # Check for shebang and set executable
+            # Check for shebang and set executable permission
             if head -n1 "$file" | grep -q '^#!'; then
                 if ! chmod +x "$file" 2>/dev/null; then
                     no_permission+=("$file (chmod failed)")
@@ -46,16 +51,21 @@ set_executable_for_shebang() {
         fi
     done < <(find "$dir" -type f -print0)
 
+    # Report files converted from Windows to Unix line endings
     if [ ${#converted_files[@]} -gt 0 ]; then
         echo "The following files were converted from Windows to Unix line endings:"
         printf '%s\n' "${converted_files[@]}"
     fi
 
+    # Report files with permission issues
     if [ ${#no_permission[@]} -gt 0 ]; then
         echo "The following files had permission issues:"
         printf '%s\n' "${no_permission[@]}"
     fi
 }
+
+# Usage example:
+# set_executable_for_shebang "/path/to/directory"
 
 # test function
 #!/bin/bash
