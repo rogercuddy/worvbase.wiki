@@ -77,6 +77,56 @@ while read -r change; do
                 log_debug "Deleted $apps_file"
             fi
             ;;
+        R)
+            # Renamed files
+            old_file=$(echo "$change" | awk '{print $3}')
+            old_apps_file="/cdwapps/CIDW/$old_file"
+            if [[ "$DRY_RUN" == false ]]; then
+                check_and_set_group_write_perms "$old_apps_file"
+                if ! mv "$old_apps_file" "$apps_file"; then
+                    log_error "Failed to rename $old_apps_file to $apps_file"
+                    exit 1
+                fi
+                log_info "Renamed $old_apps_file to $apps_file"
+                # Apply any modifications to the renamed file
+                if ! cp "$staging_file" "$apps_file"; then
+                    log_error "Failed to update renamed file $apps_file"
+                    exit 1
+                fi
+                #TODO:Fixthis convert_and_set_permissions "$apps_file"
+            fi
+            ;;
+        C)
+            # Copied files
+            if [[ "$DRY_RUN" == false ]]; then
+                mkdir -p "$(dirname "$apps_file")"
+                check_and_set_group_write_perms "$apps_file"
+                if ! cp "$staging_file" "$apps_file"; then
+                    log_error "Failed to copy $apps_file"
+                    exit 1
+                fi
+                #TODO:Fixthis convert_and_set_permissions "$apps_file"
+                log_info "Copied $apps_file"
+            fi
+            ;;
+        T)
+            # Type-changed files
+            if [[ "$DRY_RUN" == false ]]; then
+                check_and_set_group_write_perms "$apps_file"
+                if ! rm -f "$apps_file" && cp -P "$staging_file" "$apps_file"; then
+                    log_error "Failed to update type-changed file $apps_file"
+                    exit 1
+                fi
+                #TODO:Fixthis convert_and_set_permissions "$apps_file"
+                log_info "Updated type-changed file $apps_file"
+            fi
+            ;;
+        U)
+            # Unmerged files
+            log_error "Unmerged file detected: $apps_file"
+            log_error "Please resolve conflicts manually and run the script again."
+            exit 1
+            ;;
         *)
             log_debug "Unknown action $action for file $file"
             ;;
