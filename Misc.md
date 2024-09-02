@@ -10,6 +10,12 @@
 
 ## SetXShebang
 ```bash
+# Function: set_executable_for_shebang
+# Description: Iterates over files in a given directory, converts Windows line endings to Unix,
+#              and sets executable permissions for files with a shebang.
+# Arguments:
+#   $1 - Directory path to process
+# Usage: set_executable_for_shebang "/path/to/directory"
 set_executable_for_shebang() {
     local dir="$1"
     local no_permission=()
@@ -54,11 +60,22 @@ set_executable_for_shebang() {
 # test function
 #!/bin/bash
 
+# Script: create_test_files.sh
+# Description: Creates a set of test files for the set_executable_for_shebang function.
+#              This script generates various file types with different attributes
+#              (shebangs, line endings, permissions) in a test directory.
+# Usage: sudo ./create_test_files.sh
+
 # Create test directory
 test_dir="TestShebangFunc"
 mkdir -p "$test_dir"
 
-# Function to create a file with specific content and line ending
+# Function: create_file
+# Description: Creates a file with specific content and line ending
+# Arguments:
+#   $1 - Filename
+#   $2 - File content
+#   $3 - Line ending type ("windows" or "unix")
 create_file() {
     local filename="$1"
     local content="$2"
@@ -71,8 +88,10 @@ create_file() {
     fi
 }
 
-# Create test files
+# Change to the test directory
 cd "$test_dir"
+
+# Create test files
 
 # 1. File with shebang, Unix line endings
 create_file "unix_shebang.sh" "#!/bin/bash\necho 'Hello, World!'" "unix"
@@ -107,6 +126,7 @@ sudo chmod 544 "no_write_perm.sh"
 # 10. Symbolic link to a file with shebang
 ln -s "unix_shebang.sh" "symlink_to_shebang.sh"
 
+# Display results
 echo "Test files created in $test_dir"
 ls -l
 file *
