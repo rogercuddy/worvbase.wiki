@@ -1,3 +1,4 @@
+[Trans Final](#transfinal)  
 [Transient](#transient)  
 [Set X Shebang](#setxshebang)  
 [Find profile](#findprofile)  
@@ -7,6 +8,172 @@
 [Bash script header](#bashscriptheader)  
 [Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
+
+## TransFinal
+```bash
+#!/bin/bash
+
+# Function to handle modified files
+handle_modified() {
+    local apps_file="$1"
+    local staging_file="$2"
+    local backup_file="$3"
+
+    if [[ ! -f "$apps_file" ]]; then
+        log_debug "$apps_file is new so will skip doing a diff"
+        return
+    fi
+
+    if [[ "$apps_file" == *"release_cidw"* || "$apps_file" == *"CIDW/bin"* || "$apps_file" == *"Jenkinsfile"* ]]; then
+        log_debug "Not copying $apps_file because it wouldn't make sense"
+        return
+    fi
+
+    check_and_set_group_write_perms "$apps_file"
+
+    log_debug "Backing up $apps_file to $backup_file"
+    mkdir -p "$(dirname "$backup_file")"
+    if ! cp "$apps_file" "$backup_file"; then
+        log_debug "Failed to backup $apps_file"
+        exit 1
+    fi
+
+    log_debug "Diff between $staging_file and $apps_file:"
+    diff "$staging_file" "$apps_file" | tee -a "$LOG_FILE"
+
+    if [[ "$DRY_RUN" == false ]]; then
+        mkdir -p "$(dirname "$apps_file")"
+        check_and_set_group_write_perms "$apps_file"
+        if ! cp "$staging_file" "$apps_file"; then
+            log_error "Failed to update $apps_file"
+            exit 1
+        fi
+        #TODO:Fixthis convert_and_set_permissions "$apps_file"
+        log_info "Updated $apps_file"
+    fi
+}
+
+# Function to handle added files
+handle_added() {
+    local apps_file="$1"
+    local staging_file="$2"
+
+    if [[ "$DRY_RUN" == false ]]; then
+        mkdir -p "$(dirname "$apps_file")"
+        check_and_set_group_write_perms "$apps_file"
+        if ! cp "$staging_file" "$apps_file"; then
+            log_error "Failed to add $apps_file"
+            exit 1
+        fi
+        #TODO:Fixthis convert_and_set_permissions "$apps_file"
+        log_info "Added $apps_file"
+    fi
+}
+
+# Function to handle deleted files
+handle_deleted() {
+    local apps_file="$1"
+
+    if [[ "$DRY_RUN" == false ]]; then
+        check_and_set_group_write_perms "$apps_file"
+        if ! rm "$apps_file"; then
+            log_error "Failed to delete $apps_file"
+            exit 1
+        fi
+        log_debug "Deleted $apps_file"
+    fi
+}
+
+# Function to handle renamed files
+handle_renamed() {
+    local apps_file="$1"
+    local staging_file="$2"
+    local old_file="$3"
+
+    local old_apps_file="/cdwapps/CIDW/$old_file"
+
+    if [[ "$DRY_RUN" == false ]]; then
+        check_and_set_group_write_perms "$old_apps_file"
+        if ! mv "$old_apps_file" "$apps_file"; then
+            log_error "Failed to rename $old_apps_file to $apps_file"
+            exit 1
+        fi
+        log_info "Renamed $old_apps_file to $apps_file"
+        # Apply any modifications to the renamed file
+        if ! cp "$staging_file" "$apps_file"; then
+            log_error "Failed to update renamed file $apps_file"
+            exit 1
+        fi
+        #TODO:Fixthis convert_and_set_permissions "$apps_file"
+    fi
+}
+
+# Function to handle copied files
+handle_copied() {
+    local apps_file="$1"
+    local staging_file="$2"
+
+    if [[ "$DRY_RUN" == false ]]; then
+        mkdir -p "$(dirname "$apps_file")"
+        check_and_set_group_write_perms "$apps_file"
+        if ! cp "$staging_file" "$apps_file"; then
+            log_error "Failed to copy $apps_file"
+            exit 1
+        fi
+        #TODO:Fixthis convert_and_set_permissions "$apps_file"
+        log_info "Copied $apps_file"
+    fi
+}
+
+# Function to handle type-changed files
+handle_type_changed() {
+    local apps_file="$1"
+    local staging_file="$2"
+
+    if [[ "$DRY_RUN" == false ]]; then
+        check_and_set_group_write_perms "$apps_file"
+        if ! rm -f "$apps_file" && cp -P "$staging_file" "$apps_file"; then
+            log_error "Failed to update type-changed file $apps_file"
+            exit 1
+        fi
+        #TODO:Fixthis convert_and_set_permissions "$apps_file"
+        log_info "Updated type-changed file $apps_file"
+    fi
+}
+
+# Function to handle unmerged files
+handle_unmerged() {
+    local apps_file="$1"
+
+    log_error "Unmerged file detected: $apps_file"
+    log_error "Please resolve conflicts manually and run the script again."
+    exit 1
+}
+
+# Main loop to process changes
+while read -r change; do
+    action=$(echo "$change" | awk '{print $1}')
+    file=$(echo "$change" | awk '{print $2}')
+    apps_file="/cdwapps/CIDW/$file"
+    staging_file="/cdwapps/staging/$file"
+    backup_file="$BACKUP_DIR/$file"
+
+    case $action in
+        M) handle_modified "$apps_file" "$staging_file" "$backup_file" ;;
+        A) handle_added "$apps_file" "$staging_file" ;;
+        D) handle_deleted "$apps_file" ;;
+        R) 
+            old_file=$(echo "$change" | awk '{print $3}')
+            handle_renamed "$apps_file" "$staging_file" "$old_file" 
+            ;;
+        C) handle_copied "$apps_file" "$staging_file" ;;
+        T) handle_type_changed "$apps_file" "$staging_file" ;;
+        U) handle_unmerged "$apps_file" ;;
+        *) log_debug "Unknown action $action for file $file" ;;
+    esac
+done <<< "$CHANGED_FILES"
+
+```
 
 ## Transient
 ```bash
