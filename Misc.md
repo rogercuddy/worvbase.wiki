@@ -1,3 +1,4 @@
+[Transient](#transient)  
 [Set X Shebang](#setxshebang)  
 [Find profile](#findprofile)  
 [Shell Fragments 1](#shellfragments1)  
@@ -6,6 +7,82 @@
 [Bash script header](#bashscriptheader)  
 [Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
+
+## Transient
+```bash
+# Update /apps directory based on changes
+while read -r change; do
+    action=$(echo "$change" | awk '{print $1}')
+    file=$(echo "$change" | awk '{print $2}')
+    apps_file="/cdwapps/CIDW/$file"
+    staging_file="/cdwapps/staging/$file"
+    backup_file="$BACKUP_DIR/$file"
+
+    case $action in
+        M)
+            # Modified files
+            if [[ -f "$apps_file" ]]; then
+                if [[ "$apps_file" == *"release_cidw"* || "$apps_file" == *"CIDW/bin"* || "$apps_file" == *"Jenkinsfile"* ]]; then
+                    log_debug "Not copying $apps_file because it wouldn't make sense"
+                    break
+                fi
+                check_and_set_group_write_perms "$apps_file"
+                if [[ -f "$apps_file" ]]; then
+                    log_debug "Backing up $apps_file to $backup_file"
+                    mkdir -p "$(dirname "$backup_file")"
+                    if ! cp "$apps_file" "$backup_file"; then
+                        log_debug "Failed to backup $apps_file"
+                        exit 1
+                    fi
+                fi
+                if [[ -f "$apps_file" ]]; then
+                    log_debug "Diff between $staging_file and $apps_file:"
+                    diff "$staging_file" "$apps_file" | tee -a "$LOG_FILE"
+                else
+                    log_debug "$apps_file is new so will skip doing a diff"
+                fi
+                if [[ "$DRY_RUN" == false ]]; then
+                    mkdir -p "$(dirname "$apps_file")"
+                    check_and_set_group_write_perms "$apps_file"
+                    if ! cp "$staging_file" "$apps_file"; then
+                        log_error "Failed to update $apps_file"
+                        exit 1
+                    fi
+                    #TODO:Fixthis convert_and_set_permissions "$apps_file"
+                    log_info "Updated $apps_file"
+                fi
+            fi
+            ;;
+        A)
+            # Added files
+            if [[ "$DRY_RUN" == false ]]; then
+                mkdir -p "$(dirname "$apps_file")"
+                check_and_set_group_write_perms "$apps_file"
+                if ! cp "$staging_file" "$apps_file"; then
+                    log_error "Failed to add $apps_file"
+                    exit 1
+                fi
+                #TODO:Fixthis convert_and_set_permissions "$apps_file"
+                log_info "Added $apps_file"
+            fi
+            ;;
+        D)
+            # Deleted files
+            if [[ "$DRY_RUN" == false ]]; then
+                check_and_set_group_write_perms "$apps_file"
+                if ! rm "$apps_file"; then
+                    log_error "Failed to delete $apps_file"
+                    exit 1
+                fi
+                log_debug "Deleted $apps_file"
+            fi
+            ;;
+        *)
+            log_debug "Unknown action $action for file $file"
+            ;;
+    esac
+done <<< "$CHANGED_FILES"
+```
 
 
 ## SetXShebang
