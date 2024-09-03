@@ -953,3 +953,76 @@ export LOGLIB_SOURCED="true"
 
 
 ```
+
+```bash
+#!/bin/bash
+
+# Define paths
+STAGING_PATH="/cdwapps/staging/lib"
+LOG_PATH="/cdwapps/staging/logs"
+FILE_RECORD="${LOG_PATH}/created_files.txt"
+CHANGE_LOG="${LOG_PATH}/change_log.txt"
+
+# Ensure log directory exists
+mkdir -p "$LOG_PATH"
+
+# Function to generate random content
+generate_content() {
+    local lines=$((RANDOM % 5 + 1))
+    for ((i=0; i<lines; i++)); do
+        echo "Random line $i: $RANDOM"
+    done
+}
+
+# Function to create a new file
+create_file() {
+    local dir=$(find "$STAGING_PATH" -type d | shuf -n 1)
+    local filename="${dir}/newfile_$(date +%s)_$RANDOM.xzx"
+    generate_content > "$filename"
+    echo "$filename" >> "$FILE_RECORD"
+    echo "Created: $filename"
+}
+
+# Function to modify an existing file
+modify_file() {
+    local file=$(shuf -n 1 "$FILE_RECORD")
+    if [[ -f "$file" ]]; then
+        generate_content >> "$file"
+        echo "Modified: $file"
+    fi
+}
+
+# Function to remove a file
+remove_file() {
+    local file=$(shuf -n 1 "$FILE_RECORD")
+    if [[ -f "$file" ]]; then
+        rm "$file"
+        sed -i "\|^$file$|d" "$FILE_RECORD"
+        echo "Removed: $file"
+    fi
+}
+
+# Main execution
+echo "Changes made on $(date)" | tee -a "$CHANGE_LOG"
+
+# Create new files
+num_create=$((RANDOM % 3 + 3))
+for ((i=0; i<num_create; i++)); do
+    create_file | tee -a "$CHANGE_LOG"
+done
+
+# Modify files
+num_modify=$((RANDOM % 3 + 3))
+for ((i=0; i<num_modify; i++)); do
+    modify_file | tee -a "$CHANGE_LOG"
+done
+
+# Remove files
+num_remove=$((RANDOM % 2 + 1))
+for ((i=0; i<num_remove; i++)); do
+    remove_file | tee -a "$CHANGE_LOG"
+done
+
+echo "Script completed. Check $CHANGE_LOG for details."
+
+```
