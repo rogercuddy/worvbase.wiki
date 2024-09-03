@@ -1,6 +1,50 @@
 [E1](#e1)  
 [E2](#e2)
 
+## E3
+```text
+Description:
+As a DevOps Engineer,
+I want to automate the deployment of files (e.g., Perl, Python, shell scripts, SQL files) to the host file systems using Ansible and XLR,
+so that I can ensure consistent deployment, reduce manual errors, and streamline the release process.
+
+Acceptance Criteria:
+
+File Deployment to Host Systems
+
+Given that a developer has added a set of files (e.g., Perl, Python, shell scripts, SQL files) to the deployment interface with the deployment to file system option,
+When the deployment process is initiated,
+Then the specified files should be transferred to the designated host file systems,
+And the files should not be executed during the deployment process,
+And the deployment should be logged to confirm successful transfer or record any errors encountered.
+Verification of File Integrity
+
+Given that files are deployed to the host systems,
+When the deployment process completes,
+Then a verification step should confirm that the files have been correctly transferred without corruption or modification,
+And the verification results should be logged for auditing purposes.
+Error Handling and Logging
+
+Given that a file deployment encounters an error,
+When the deployment process detects the error,
+Then the system should log the error with details about the affected files and error type,
+And notify the relevant stakeholders (e.g., via email or dashboard alert) about the deployment issue,
+And provide options or instructions for manual intervention or rollback.
+Version Control and Tracking
+
+Given that files are deployed to host systems,
+When new versions of these files are deployed in future releases,
+Then the system should maintain version control and track changes for each file,
+And log the deployment history for audit and rollback purposes.
+Compliance with Security Standards
+
+Given the need for secure file deployment,
+When files are transferred to the host systems,
+Then the deployment process should ensure compliance with security standards (e.g., access controls, encryption during transfer),
+And log all access and deployment activities for security auditing.
+
+```
+
 ## E1
 ```text
 As a DevOps Engineer, I want to migrate the current release process from a custom-built Tomcat web application to an enterprise CI system using Ansible and XLR. This migration aims to automate and streamline the deployment and execution processes for various components (JIL, SQL/DDL, Informatica workflows, and files), thus reducing manual intervention, minimizing errors, and increasing efficiency.
