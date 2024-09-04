@@ -33,6 +33,11 @@
 - [Handle Request Chain Of Responsibility](#handlerequest)
 - [TNSPING 2 TNSNAMES](#tnsparse)
 
+```text
+I had the pleasure of working with John for the past two years, where he consistently demonstrated his exceptional technical expertise and adaptability. John played a key role in migrating a complex Perl codebase to Python and revamping a J2EE application with Flask and JavaScript. His work on integrating the code with our database, ensuring seamless data extracts to a variety of downstream systems, was particularly impressive. John’s ability to quickly master new technologies and his mentorship of junior engineers made him a highly valued member of both the Prometheans and Novatores teams.
+```
+
+
 ## DictDig
 ```python
 def get_nested_value(dct, *keys, default=None):
