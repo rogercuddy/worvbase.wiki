@@ -9,6 +9,11 @@
 [Git Util block 1](#gitutil1)  
 [Log Lib](#loglib)  
 
+```text
+I had the pleasure of working with John for the past two years, where he consistently demonstrated exceptional technical expertise and adaptability. John spearheaded the migration of a complex Perl codebase to Python and revamped a J2EE application using Flask and JavaScript. His work on integrating the code with our database, ensuring seamless data extracts to various downstream systems, was particularly impressive. John’s ability to communicate complex technical topics with team members at all levels, coupled with his quick mastery of new technologies and mentorship of junior engineers, made him an invaluable member of both the Prometheans and Novatores teams.
+```
+
+
 ## TransFinal
 ```bash
 #!/bin/bash
