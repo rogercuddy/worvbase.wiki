@@ -215,6 +215,10 @@ def main():
                     print(f"- {file}")
             else:
                 print("No mismatched files found.")
-        else
+        else:
+            print("No matching files found.")
+
+if __name__ == "__main__":
+    main()
 
 ```
