@@ -2,6 +2,7 @@
 import os
 import re
 import argparse
+import hashlib
 from typing import List, Dict
 
 # Define junk file patterns (you can add more as needed)
@@ -87,7 +88,8 @@ def compare_directories(staging_files: List[str], real_files: List[str]) -> Dict
         real_files (List[str]): Files in the real directory.
 
     Returns:
-        Dict[str, List[str]]: A dictionary containing files that are in staging but not in real, and vice versa.
+        Dict[str, List[str]]: A dictionary containing files that are in staging but not in real,
+                              files that are in real but not in staging, and matching files.
     """
     in_staging_not_real = list(set(staging_files) - set(real_files))
     in_real_not_staging = list(set(real_files) - set(staging_files))
@@ -98,6 +100,53 @@ def compare_directories(staging_files: List[str], real_files: List[str]) -> Dict
         "in_real_not_staging": in_real_not_staging,
         "matching_files": matching_files
     }
+
+def calculate_hash(file_path: str) -> str:
+    """
+    Calculates the SHA-256 hash of a file.
+
+    Args:
+        file_path (str): Path to the file.
+
+    Returns:
+        str: The SHA-256 hash of the file's contents.
+    """
+    sha256_hash = hashlib.sha256()
+    try:
+        with open(file_path, "rb") as f:
+            # Read the file in chunks to avoid memory issues with large files
+            for byte_block in iter(lambda: f.read(4096), b""):
+                sha256_hash.update(byte_block)
+        return sha256_hash.hexdigest()
+    except Exception as e:
+        print(f"Error reading file {file_path}: {e}")
+        return None
+
+def find_mismatched_files(matching_files: List[str], staging_dir: str, real_dir: str) -> List[str]:
+    """
+    Finds files that exist in both staging and real directories but have different contents.
+
+    Args:
+        matching_files (List[str]): List of file paths that are in both staging and real directories.
+        staging_dir (str): The path to the staging directory.
+        real_dir (str): The path to the real directory.
+
+    Returns:
+        List[str]: List of file paths that have different contents in staging and real directories.
+    """
+    mismatched_files = []
+    for file in matching_files:
+        staging_file = os.path.join(staging_dir, file)
+        real_file = os.path.join(real_dir, file)
+        
+        # Calculate the hash for both files
+        staging_hash = calculate_hash(staging_file)
+        real_hash = calculate_hash(real_file)
+        
+        if staging_hash and real_hash and staging_hash != real_hash:
+            mismatched_files.append(file)
+    
+    return mismatched_files
 
 def parse_arguments():
     """
@@ -158,12 +207,14 @@ def main():
         matching_files = compare_directories(staging_files, real_files)["matching_files"]
         print("\n=== Matching Files (in both staging and real) ===")
         if matching_files:
-            for file in matching_files:
-                print(f"- {file}")
-        else:
-            print("No matching files found.")
-
-if __name__ == "__main__":
-    main()
+            # Find mismatched files by comparing contents
+            mismatched_files = find_mismatched_files(matching_files, staging_dir, real_dir)
+            if mismatched_files:
+                print("\n=== Mismatched Files (differ in content) ===")
+                for file in mismatched_files:
+                    print(f"- {file}")
+            else:
+                print("No mismatched files found.")
+        else
 
 ```
