@@ -1,30 +1,19 @@
 ```python
 import os
-import re
-import argparse
 import hashlib
+import re
 from typing import List, Dict
 
-# Define junk file patterns (you can add more as needed)
-JUNK_PATTERNS = [
-    r".*\.bak$",   # Files ending with .bak
-    r".*\.backup$", # Files ending with .backup
-    r".*\.bkup$",  # Files ending with .bkup
-    r".*\.\d{8}$", # Files ending with a date (YYYYMMDD)
-    r".*\.tmp$",   # Temporary files ending with .tmp
-]
-
-# Define skip patterns for directories or files (e.g., .git)
+# Define patterns for directories or files to skip (e.g., .git)
 SKIP_PATTERNS = [
     r".*\.git.*",  # Skip .git directories and files
-    r".*\.svn.*",  # Example of skipping .svn directories if needed
+    r".*\.svn.*",  # Skip .svn directories and files
     r".*\.DS_Store",  # Skip Mac's .DS_Store files
-    # Add more patterns as needed
 ]
 
 def should_skip(file_path: str, skip_patterns: List[str]) -> bool:
     """
-    Check if a given file path should be skipped based on the skip patterns.
+    Check if a given file path should be skipped based on skip patterns.
 
     Args:
         file_path (str): The file or directory path to check.
@@ -61,46 +50,6 @@ def list_files(directory: str, skip_patterns: List[str]) -> List[str]:
                 files_list.append(file_path)
     return files_list
 
-def identify_junk_files(real_files: List[str]) -> List[str]:
-    """
-    Identifies files that match junk patterns.
-
-    Args:
-        real_files (List[str]): List of file paths in the real directory.
-
-    Returns:
-        List[str]: List of junk files matching known patterns.
-    """
-    junk_files = []
-    for file in real_files:
-        for pattern in JUNK_PATTERNS:
-            if re.match(pattern, file):
-                junk_files.append(file)
-                break
-    return junk_files
-
-def compare_directories(staging_files: List[str], real_files: List[str]) -> Dict[str, List[str]]:
-    """
-    Compare files between the staging and real directories.
-
-    Args:
-        staging_files (List[str]): Files in the staging directory.
-        real_files (List[str]): Files in the real directory.
-
-    Returns:
-        Dict[str, List[str]]: A dictionary containing files that are in staging but not in real,
-                              files that are in real but not in staging, and matching files.
-    """
-    in_staging_not_real = list(set(staging_files) - set(real_files))
-    in_real_not_staging = list(set(real_files) - set(staging_files))
-    matching_files = list(set(staging_files) & set(real_files))  # Intersection of both sets
-    
-    return {
-        "in_staging_not_real": in_staging_not_real,
-        "in_real_not_staging": in_real_not_staging,
-        "matching_files": matching_files
-    }
-
 def calculate_hash(file_path: str) -> str:
     """
     Calculates the SHA-256 hash of a file.
@@ -122,101 +71,56 @@ def calculate_hash(file_path: str) -> str:
         print(f"Error reading file {file_path}: {e}")
         return None
 
-def find_mismatched_files(matching_files: List[str], staging_dir: str, real_dir: str) -> List[str]:
+def compare_directories(staging_dir: str, real_dir: str, skip_patterns: List[str]) -> List[str]:
     """
-    Finds files that exist in both staging and real directories but have different contents.
+    Compares files in staging and real directories to find files that exist in both directories
+    but have different contents.
 
     Args:
-        matching_files (List[str]): List of file paths that are in both staging and real directories.
-        staging_dir (str): The path to the staging directory.
-        real_dir (str): The path to the real directory.
+        staging_dir (str): The staging directory to compare.
+        real_dir (str): The real directory to compare.
+        skip_patterns (List[str]): List of patterns to skip during comparison.
 
     Returns:
-        List[str]: List of file paths that have different contents in staging and real directories.
+        List[str]: List of file paths that exist in both directories but have different contents.
     """
+    # List all files in both directories, skipping over unwanted files
+    staging_files = list_files(staging_dir, skip_patterns)
+    real_files = list_files(real_dir, skip_patterns)
+
+    # Identify files that exist in both directories
+    matching_files = set(staging_files) & set(real_files)
+    
+    # Check for differences in file contents
     mismatched_files = []
     for file in matching_files:
-        staging_file = os.path.join(staging_dir, file)
-        real_file = os.path.join(real_dir, file)
+        staging_file_path = os.path.join(staging_dir, file)
+        real_file_path = os.path.join(real_dir, file)
         
         # Calculate the hash for both files
-        staging_hash = calculate_hash(staging_file)
-        real_hash = calculate_hash(real_file)
+        staging_hash = calculate_hash(staging_file_path)
+        real_hash = calculate_hash(real_file_path)
         
         if staging_hash and real_hash and staging_hash != real_hash:
             mismatched_files.append(file)
     
     return mismatched_files
 
-def parse_arguments():
-    """
-    Parses command line arguments to allow specific operations.
-    """
-    parser = argparse.ArgumentParser(description="File comparison and junk finder script.")
-    parser.add_argument('--find-junk', action='store_true', help="Find junk files in the real directory.")
-    parser.add_argument('--compare-files', action='store_true', help="Compare files between staging and real directories.")
-    parser.add_argument('--find-matching', action='store_true', help="Find files in real that match files in staging.")
-    
-    return parser.parse_args()
-
 def main():
-    # Parse command line arguments
-    args = parse_arguments()
-    
     # Directories to compare
     staging_dir = '/cdwapps/staging/lib'
     real_dir = '/cdwapps/CIDW/lib'
     
-    # Get list of files in both directories
-    staging_files = list_files(staging_dir, SKIP_PATTERNS)
-    real_files = list_files(real_dir, SKIP_PATTERNS)
+    # Compare the directories and find mismatched files
+    mismatched_files = compare_directories(staging_dir, real_dir, SKIP_PATTERNS)
     
-    # Default to running all operations if no specific flags are set
-    run_all = not (args.find_junk or args.compare_files or args.find_matching)
-    
-    # 1. Find Junk Files
-    if args.find_junk or run_all:
-        extra_files = compare_directories(staging_files, real_files)["in_real_not_staging"]
-        junk_files = identify_junk_files(extra_files)
-        print("\n=== Junk Files ===")
-        if junk_files:
-            for junk_file in junk_files:
-                print(f"- {junk_file}")
-        else:
-            print("No junk files identified.")
-
-    # 2. Compare Files Between Staging and Real
-    if args.compare_files or run_all:
-        file_diff = compare_directories(staging_files, real_files)
-        print("\n=== Files in Staging but not in Real ===")
-        if file_diff["in_staging_not_real"]:
-            for file in file_diff["in_staging_not_real"]:
-                print(f"- {file}")
-        else:
-            print("No files in staging but not in real.")
-
-        print("\n=== Files in Real but not in Staging ===")
-        if file_diff["in_real_not_staging"]:
-            for file in file_diff["in_real_not_staging"]:
-                print(f"- {file}")
-        else:
-            print("No files in real but not in staging.")
-    
-    # 3. Find Matching Files Between Staging and Real
-    if args.find_matching or run_all:
-        matching_files = compare_directories(staging_files, real_files)["matching_files"]
-        print("\n=== Matching Files (in both staging and real) ===")
-        if matching_files:
-            # Find mismatched files by comparing contents
-            mismatched_files = find_mismatched_files(matching_files, staging_dir, real_dir)
-            if mismatched_files:
-                print("\n=== Mismatched Files (differ in content) ===")
-                for file in mismatched_files:
-                    print(f"- {file}")
-            else:
-                print("No mismatched files found.")
-        else:
-            print("No matching files found.")
+    # Output the mismatched files
+    if mismatched_files:
+        print("=== Mismatched Files (differ in content) ===")
+        for file in mismatched_files:
+            print(f"- {file}")
+    else:
+        print("No mismatched files found.")
 
 if __name__ == "__main__":
     main()
