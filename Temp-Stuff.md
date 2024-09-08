@@ -1,4 +1,3 @@
-
 ```python
 import os
 import re
@@ -14,21 +13,51 @@ JUNK_PATTERNS = [
     r".*\.tmp$",   # Temporary files ending with .tmp
 ]
 
-def list_files(directory: str) -> List[str]:
+# Define skip patterns for directories or files (e.g., .git)
+SKIP_PATTERNS = [
+    r".*\.git.*",  # Skip .git directories and files
+    r".*\.svn.*",  # Example of skipping .svn directories if needed
+    r".*\.DS_Store",  # Skip Mac's .DS_Store files
+    # Add more patterns as needed
+]
+
+def should_skip(file_path: str, skip_patterns: List[str]) -> bool:
     """
-    Recursively lists all files in a directory and its subdirectories.
-    
+    Check if a given file path should be skipped based on the skip patterns.
+
+    Args:
+        file_path (str): The file or directory path to check.
+        skip_patterns (List[str]): List of regex patterns for files or directories to skip.
+
+    Returns:
+        bool: True if the file should be skipped, False otherwise.
+    """
+    for pattern in skip_patterns:
+        if re.match(pattern, file_path):
+            return True
+    return False
+
+def list_files(directory: str, skip_patterns: List[str]) -> List[str]:
+    """
+    Recursively lists all files in a directory and its subdirectories,
+    skipping over specified patterns.
+
     Args:
         directory (str): The directory to traverse.
+        skip_patterns (List[str]): Patterns of files/directories to skip.
 
     Returns:
         List[str]: A list of file paths relative to the provided directory.
     """
     files_list = []
-    for root, _, files in os.walk(directory):
+    for root, dirs, files in os.walk(directory):
+        # Remove directories from 'dirs' if they match the skip patterns
+        dirs[:] = [d for d in dirs if not should_skip(os.path.join(root, d), skip_patterns)]
+        
         for file in files:
-            relative_path = os.path.relpath(os.path.join(root, file), directory)
-            files_list.append(relative_path)
+            file_path = os.path.relpath(os.path.join(root, file), directory)
+            if not should_skip(file_path, skip_patterns):
+                files_list.append(file_path)
     return files_list
 
 def identify_junk_files(real_files: List[str]) -> List[str]:
@@ -90,8 +119,8 @@ def main():
     real_dir = '/cdwapps/CIDW/lib'
     
     # Get list of files in both directories
-    staging_files = list_files(staging_dir)
-    real_files = list_files(real_dir)
+    staging_files = list_files(staging_dir, SKIP_PATTERNS)
+    real_files = list_files(real_dir, SKIP_PATTERNS)
     
     # Default to running all operations if no specific flags are set
     run_all = not (args.find_junk or args.compare_files or args.find_matching)
@@ -137,96 +166,4 @@ def main():
 if __name__ == "__main__":
     main()
 
-```
-
-===========
-```python
-import os
-import re
-from typing import List, Dict, Tuple
-
-# Define junk file patterns
-JUNK_PATTERNS = [
-    r".*\.bak$",   # Files ending with .bak
-    r".*\.backup$", # Files ending with .backup
-    r".*\.bkup$",  # Files ending with .bkup
-    r".*\.\d{8}$", # Files ending with a date (YYYYMMDD)
-    r".*\.tmp$",   # Temporary files ending with .tmp
-]
-
-def list_files(directory: str) -> List[str]:
-    """
-    Recursively lists all files in a directory and its subdirectories.
-    
-    Args:
-        directory (str): The directory to traverse.
-
-    Returns:
-        List[str]: A list of file paths relative to the provided directory.
-    """
-    files_list = []
-    for root, _, files in os.walk(directory):
-        for file in files:
-            # Get the relative file path
-            relative_path = os.path.relpath(os.path.join(root, file), directory)
-            files_list.append(relative_path)
-    return files_list
-
-def identify_junk_files(real_files: List[str]) -> List[str]:
-    """
-    Identifies files that match junk patterns.
-
-    Args:
-        real_files (List[str]): List of file paths in the real directory.
-
-    Returns:
-        List[str]: List of junk files matching known patterns.
-    """
-    junk_files = []
-    for file in real_files:
-        for pattern in JUNK_PATTERNS:
-            if re.match(pattern, file):
-                junk_files.append(file)
-                break
-    return junk_files
-
-def compare_directories(staging_files: List[str], real_files: List[str]) -> List[str]:
-    """
-    Compare files between the staging and real directories.
-
-    Args:
-        staging_files (List[str]): Files in the staging directory.
-        real_files (List[str]): Files in the real directory.
-
-    Returns:
-        List[str]: List of extra files present in the real directory but not in the staging directory.
-    """
-    extra_files = list(set(real_files) - set(staging_files))
-    return extra_files
-
-def main():
-    # Directories to compare
-    staging_dir = '/cdwapps/staging/lib'
-    real_dir = '/cdwapps/CIDW/lib'
-    
-    # Get list of files in both directories
-    staging_files = list_files(staging_dir)
-    real_files = list_files(real_dir)
-    
-    # Identify files in the real directory that aren't in the staging directory
-    extra_files = compare_directories(staging_files, real_files)
-    
-    # Identify junk files from the extra files
-    junk_files = identify_junk_files(extra_files)
-    
-    # Report junk files
-    if junk_files:
-        print("Junk files identified:")
-        for junk_file in junk_files:
-            print(f"- {junk_file}")
-    else:
-        print("No junk files identified.")
-
-if __name__ == "__main__":
-    main()
 ```
