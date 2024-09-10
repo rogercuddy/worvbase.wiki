@@ -113,3 +113,60 @@ _As a developer, I need to update the timeout values for requests to the IQWebse
   **Then** the system should terminate the request and log an appropriate timeout error message.
 
 *****************
+
+```python
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class TimeoutHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        """
+        Handles GET requests for two specific endpoints: `/timeout600` and `/timeout1800`.
+        The `/timeout600` endpoint holds the connection for 650 seconds.
+        The `/timeout1800` endpoint holds the connection for 1850 seconds.
+        Any other URL will return a 404 response.
+        """
+        if self.path == '/timeout600':
+            self.handle_timeout(650)
+        elif self.path == '/timeout1800':
+            self.handle_timeout(1850)
+        else:
+            self.send_response(404)
+            self.send_header('Content-type', 'text/plain')
+            self.end_headers()
+            self.wfile.write(b'404 Not Found')
+
+    def handle_timeout(self, delay: int):
+        """
+        Handles a timeout by holding the connection for a specified number of seconds before closing it.
+        
+        Args:
+            delay (int): The number of seconds to hold the connection before closing it.
+        """
+        self.send_response(200)
+        self.send_header('Content-type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(f'Connection will close after {delay} seconds.\n'.encode())
+        # Sleep for the specified delay
+        time.sleep(delay)
+        self.wfile.write(b'Connection closed.\n')
+
+def run(server_class=HTTPServer, handler_class=TimeoutHandler, port=9001):
+    """
+    Runs the HTTP server on the specified port.
+    
+    Args:
+        server_class: The server class to use, default is HTTPServer.
+        handler_class: The request handler class to use, default is TimeoutHandler.
+        port (int): The port to bind the server to.
+    """
+    server_address = ('', port)
+    httpd = server_class(server_address, handler_class)
+    print(f'Starting httpd on port {port}...')
+    httpd.serve_forever()
+
+if __name__ == "__main__":
+    run()
+
+
+```
