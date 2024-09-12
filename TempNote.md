@@ -1,4 +1,51 @@
 
+
+```bash
+#!/bin/bash
+
+# Define the paths for real and staging
+STAGING_LIB="/cdwapps/staging/lib"
+STAGING_INI="/cdwapps/staging/ini"
+REAL_LIB="/cdwapps/CIDW/lib"
+REAL_INI="/cdwapps/CIDW/ini"
+
+# Function to recursively diff two directories
+compare_dirs() {
+    local staging_dir=$1
+    local real_dir=$2
+    local log_file=$3
+
+    echo "Comparing $staging_dir against $real_dir" | tee -a "$log_file"
+
+    # Find files only in real (junk files)
+    echo "Files only in the real path:" | tee -a "$log_file"
+    rsync -rnv --delete --exclude '*.bak' --exclude '*.backup' --exclude '*.swp' --ignore-existing "$real_dir/" "$staging_dir/" | grep "^deleting " | sed 's/^deleting //' | tee -a "$log_file"
+
+    # Find files only in staging (missing in real)
+    echo "Files only in the staging path:" | tee -a "$log_file"
+    rsync -rnv --exclude '*.bak' --exclude '*.backup' --exclude '*.swp' "$staging_dir/" "$real_dir/" | grep "^>" | sed 's/^>f.st...... //' | tee -a "$log_file"
+
+    # Find files that exist in both but are different
+    echo "Files that differ between real and staging:" | tee -a "$log_file"
+    diff -qr "$staging_dir" "$real_dir" | grep "differ" | tee -a "$log_file"
+
+    echo "Comparison complete for $staging_dir vs $real_dir" | tee -a "$log_file"
+    echo "------------------------------------------" | tee -a "$log_file"
+}
+
+# Log file to store the output
+LOG_FILE="staging_diff_report_$(date +%Y%m%d_%H%M%S).log"
+
+# Perform the comparisons
+compare_dirs "$STAGING_LIB" "$REAL_LIB" "$LOG_FILE"
+compare_dirs "$STAGING_INI" "$REAL_INI" "$LOG_FILE"
+
+```
+
+
+
+***
+
 ```bash
 # Function: can_write_to_file
 # Description: Determines if the current user can write to a specified file.
