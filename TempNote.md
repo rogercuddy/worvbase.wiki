@@ -1,5 +1,9 @@
+[Diff Dirs](#diffdirs)  
+[Can Write To File](#canwritetofile)  
+[Simple Http Server Demo](#simplehttpserverdemo)  
+[IsFileOwner](#isfileowner)  
 
-
+## DiffDirs
 ```bash
 #!/bin/bash
 
@@ -42,10 +46,8 @@ compare_dirs "$STAGING_INI" "$REAL_INI" "$LOG_FILE"
 
 ```
 
-
-
 ***
-
+## CanWriteToFile
 ```bash
 # Function: can_write_to_file
 # Description: Determines if the current user can write to a specified file.
@@ -95,6 +97,7 @@ can_write_to_file() {
 }
 ```
 
+## IsFileOwner
 ```bash
 # Function: is_file_owner
 # Description: Determines if the current user is the owner of the specified file.
@@ -139,28 +142,8 @@ is_file_owner() {
 
 ```
 
-***********
-**Description:**
 
-_As a developer, I need to update the timeout values for requests to the IQWebservice from 600 seconds to 1800 seconds so that the application can accommodate the extended response time of the remote endpoint, which often exceeds the current timeout limit of 600 seconds. This change will ensure the application does not prematurely terminate the connection, leading to better stability and success rates for long-running requests._
-
-***********
-**Acceptance Criteria:**
-
-- **Given** the timeout for requests to the IQWebservice is currently set to 600 seconds,  
-  **When** a request is made to the IQWebservice,  
-  **Then** the system should allow the request to remain open for up to 1800 seconds without timing out.
-
-- **Given** that the remote endpoint processing often exceeds 600 seconds,  
-  **When** a request takes longer than 600 seconds but finishes within 1800 seconds,  
-  **Then** the system should successfully complete the request without error.
-
-- **Given** the timeout value is set to 1800 seconds,  
-  **When** a request exceeds the new 1800-second limit,  
-  **Then** the system should terminate the request and log an appropriate timeout error message.
-
-*****************
-
+## SimpleHttpServerDemo
 ```python
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -214,6 +197,5 @@ def run(server_class=HTTPServer, handler_class=TimeoutHandler, port=9001):
 
 if __name__ == "__main__":
     run()
-
 
 ```
