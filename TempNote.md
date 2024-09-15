@@ -1,7 +1,136 @@
+[ReleaseCopyFile](#releasecopyfile)  
 [Diff Dirs](#diffdirs)  
 [Can Write To File](#canwritetofile)  
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
+
+## ReleaseCopyFile
+```bash
+#!/bin/bash
+
+# Function: copy_file
+# Description:
+#   Copies a file from source to target with necessary permissions handling.
+#   Before copying, it checks if the file is writable, including directory permissions.
+#   If needed, it changes permissions to allow the copy to work.
+#   If the process ID is not the owner, it makes an SSH call to the owning ID on localhost
+#   using the default key of the process ID to change permissions.
+#   If the file contains a shebang line, it ensures it is marked executable for all.
+#   Restores write permissions if they were changed but leaves the executable permission if it was set.
+#
+# Usage:
+#   copy_file <source> <target>
+
+copy_file() {
+    local source="$1"
+    local target="$2"
+
+    # Associative array to store original permissions
+    declare -A original_permissions
+    # Array to keep track of paths where permissions were changed
+    permissions_changed=()
+    # Associative array to track if SSH was used for a path
+    declare -A ssh_used
+    executable_set=false
+
+    # Check if source file exists and is readable
+    if [[ ! -r "$source" ]]; then
+        echo "Error: Source file '$source' is not readable."
+        return 1
+    fi
+
+    # Check if we have write permission on the target
+    if [[ -e "$target" ]]; then
+        # Target file exists
+        if [[ ! -w "$target" ]]; then
+            adjust_permissions "$target"
+        fi
+    else
+        # Target file doesn't exist
+        target_dir=$(dirname "$target")
+        if [[ ! -w "$target_dir" ]]; then
+            adjust_permissions "$target_dir"
+        fi
+    fi
+
+    # Copy the file
+    if ! cp "$source" "$target"; then
+        echo "Error: Failed to copy '$source' to '$target'."
+        restore_permissions
+        return 1
+    fi
+
+    # Check if the source file contains a shebang line
+    shebang=$(head -n 1 "$source")
+    if [[ "$shebang" == "#!"* ]]; then
+        chmod a+x "$target"
+        executable_set=true
+    fi
+
+    # Restore permissions if they were changed
+    restore_permissions
+}
+
+# Function: adjust_permissions
+# Description:
+#   Adjusts permissions on a given path to allow writing.
+#   If the current user is not the owner, it makes an SSH call to the owner to change permissions.
+# Parameters:
+#   $1 - Path to adjust permissions on
+adjust_permissions() {
+    local path="$1"
+    # Save the original permissions
+    original_permissions["$path"]=$(stat -c %a "$path")
+    # Check if we are the owner
+    if [[ "$(stat -c %u "$path")" -eq "$(id -u)" ]]; then
+        # We are the owner, change permissions to allow writing
+        chmod u+w "$path"
+        ssh_used["$path"]=false
+    else
+        # We are not the owner, need to ssh to owner and change permissions
+        owner_uid=$(stat -c %u "$path")
+        owner_name=$(id -nu "$owner_uid")
+        if ! ssh "$owner_name@localhost" chmod u+w "$path"; then
+            echo "Error: Unable to adjust permissions on '$path' as user '$owner_name'."
+            exit 1
+        fi
+        ssh_used["$path"]=true
+    fi
+    # Add path to permissions_changed array
+    permissions_changed+=("$path")
+}
+
+# Function: restore_permissions
+# Description:
+#   Restores the original permissions on paths where they were changed.
+restore_permissions() {
+    for path in "${permissions_changed[@]}"; do
+        orig_perms="${original_permissions[$path]}"
+        if [[ "$path" == "$target" && "$executable_set" == "true" ]]; then
+            # Restore original permissions plus executable bit
+            new_perms=$(printf "%o" $(( 0$orig_perms | 0111 )))
+        else
+            new_perms="$orig_perms"
+        fi
+
+        if [[ "${ssh_used[$path]}" == "true" ]]; then
+            # We need to restore permissions via SSH
+            owner_uid=$(stat -c %u "$path")
+            owner_name=$(id -nu "$owner_uid")
+            if ! ssh "$owner_name@localhost" chmod "$new_perms" "$path"; then
+                echo "Warning: Unable to restore permissions on '$path' as user '$owner_name'."
+            fi
+        else
+            # Restore permissions directly
+            chmod "$new_perms" "$path"
+        fi
+    done
+}
+
+# Example usage
+# copy_file "/path/to/source" "/path/to/target"
+```
+
 
 ## DiffDirs
 ```bash
