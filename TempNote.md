@@ -5,6 +5,26 @@
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
 
+## pytags
+```vim
+let g:tagbar_type_python = {
+    \ 'ctagstype': 'python',
+    \ 'kinds': [
+        \ 'i:imports',
+        \ 'c:classes',
+        \ 'f:functions',
+        \ 'm:members'
+    \ ],
+    \ 'sro': '.',
+    \ 'kind2scope': {
+        \ 'c': 'class',
+        \ 'f': 'function'
+    \ },
+    \ 'sort': 0
+}
+```
+
+
 ## Notes
 ```bash
 git config --global alias.lg "log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit"
