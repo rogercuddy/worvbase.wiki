@@ -5,6 +5,20 @@
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
 
+```plsql
+DECLARE
+  v_sql VARCHAR2(4000);
+BEGIN
+  FOR rec IN (SELECT table_name
+              FROM all_tab_columns
+              WHERE column_name = 'INSERT_DTM') LOOP
+    v_sql := 'SELECT ''' || rec.table_name || ''' AS table_name, MIN(insert_dtm) AS min_insert_dtm ' ||
+             'FROM ' || rec.table_name || ' WHERE insert_dtm IS NOT NULL';
+    EXECUTE IMMEDIATE v_sql;
+  END LOOP;
+END;
+```
+
 ```bash
 awk '!/^#|^$/ {print NR, $0}' ~/.ssh/authorized_keys | while read -r num line; do 
     echo -n "Row $num: "; 
