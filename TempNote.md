@@ -6,8 +6,19 @@
 [IsFileOwner](#isfileowner)  
 
 ```bash
-awk '!/^#|^$/ {print NR, $0}' ~/.ssh/authorized_keys | while read -r num key; do echo "Row $num: $(echo "$key" | ssh-keygen -lf - | awk '{print $2}')"; done
+awk '!/^#|^$/ {print NR, $0}' ~/.ssh/authorized_keys | while read -r num line; do 
+    echo -n "Row $num: "; 
+    key_part=$(echo "$line" | awk '{for(i=1;i<=NF;i++) if($i ~ /^(ssh-rsa|ssh-dss|ecdsa-sha2|ssh-ed25519)/) {print $i, $(i+1); exit}}'); 
+    echo "$key_part" | ssh-keygen -lf - | awk '{print $2}'; 
+    if [[ "$line" =~ from= ]]; then 
+        echo "    From: $(echo "$line" | sed -n 's/^.*from="\([^"]*\)".*$/\1/p')"; 
+    fi; 
+    if [[ "$line" =~ command= ]]; then 
+        echo "    Command: $(echo "$line" | sed -n 's/^.*command="\([^"]*\)".*$/\1/p')"; 
+    fi; 
+done
 ```
+
 ```bash
 #!/bin/bash
 
@@ -29,7 +40,9 @@ fi
 
 # Function to get fingerprint from a key
 get_fingerprint() {
-    echo "$1" | ssh-keygen -lf - | awk '{print $2}'
+    # Extract the actual key part, ignoring options
+    local key_part=$(echo "$1" | awk '{for(i=1;i<=NF;i++) if($i ~ /^(ssh-rsa|ssh-dss|ecdsa-sha2|ssh-ed25519)/) {print $i, $(i+1); exit}}')
+    echo "$key_part" | ssh-keygen -lf - | awk '{print $2}'
 }
 
 # Read the file line by line
@@ -47,6 +60,16 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 
     # Print row number and fingerprint
     echo "Row $row_num: $fingerprint"
+
+    # Optional: print the 'from=' and 'command=' options if present
+    if [[ "$line" =~ from= ]]; then
+        from=$(echo "$line" | sed -n 's/^.*from="\([^"]*\)".*$/\1/p')
+        echo "    From: $from"
+    fi
+    if [[ "$line" =~ command= ]]; then
+        command=$(echo "$line" | sed -n 's/^.*command="\([^"]*\)".*$/\1/p')
+        echo "    Command: $command"
+    fi
 done < "$AUTH_KEYS_FILE"
 ```
 
