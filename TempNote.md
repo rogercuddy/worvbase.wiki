@@ -6,6 +6,51 @@
 [IsFileOwner](#isfileowner)  
 
 ```bash
+awk '!/^#|^$/ {print NR, $0}' ~/.ssh/authorized_keys | while read -r num key; do echo "Row $num: $(echo "$key" | ssh-keygen -lf - | awk '{print $2}')"; done
+```
+```bash
+#!/bin/bash
+
+# Usage: ./list_ssh_keys.sh [path_to_authorized_keys]
+
+# Default path for authorized_keys file
+AUTH_KEYS_FILE="$HOME/.ssh/authorized_keys"
+
+# If a file path is provided as an argument, use it instead
+if [ $# -eq 1 ]; then
+    AUTH_KEYS_FILE="$1"
+fi
+
+# Check if the file exists
+if [ ! -f "$AUTH_KEYS_FILE" ]; then
+    echo "Error: The file $AUTH_KEYS_FILE does not exist."
+    exit 1
+fi
+
+# Function to get fingerprint from a key
+get_fingerprint() {
+    echo "$1" | ssh-keygen -lf - | awk '{print $2}'
+}
+
+# Read the file line by line
+while IFS= read -r line || [[ -n "$line" ]]; do
+    # Skip empty lines and comments
+    if [[ -z "$line" ]] || [[ "$line" =~ ^# ]]; then
+        continue
+    fi
+
+    # Increment row number
+    ((row_num++))
+
+    # Get the fingerprint
+    fingerprint=$(get_fingerprint "$line")
+
+    # Print row number and fingerprint
+    echo "Row $row_num: $fingerprint"
+done < "$AUTH_KEYS_FILE"
+```
+
+```bash
 #!/bin/bash
 
 # Usage: ./find_junk_files.sh <directory>
