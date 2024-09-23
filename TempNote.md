@@ -8,64 +8,39 @@
 ```sql
 DECLARE
   v_sql VARCHAR2(4000);
-  v_count NUMBER := 0;
+  v_min_date DATE;
+  v_table_name VARCHAR2(100);
+  
+  CURSOR c_tables IS
+    SELECT table_name
+    FROM user_tab_columns
+    WHERE column_name = 'INSERT_DTM'
+    ORDER BY table_name;
+    
 BEGIN
-  FOR rec IN (SELECT table_name
-              FROM all_tab_columns
-              WHERE column_name = 'INSERT_DTM' AND owner = 'SCH1'
-              AND ROWNUM <= 5) LOOP
-    v_sql := 'SELECT ''' || rec.table_name || ''' AS table_name, MIN(insert_dtm) AS min_insert_dtm ' ||
-             'FROM ' || rec.table_name || ' WHERE insert_dtm IS NOT NULL';
-    DBMS_OUTPUT.PUT_LINE(v_sql);
-    EXECUTE IMMEDIATE v_sql;
-    v_count := v_count + 1;
+  DBMS_OUTPUT.ENABLE(1000000);
+  
+  FOR r_table IN c_tables LOOP
+    v_sql := 'SELECT MIN(INSERT_DTM) FROM ' || r_table.table_name;
+    
+    BEGIN
+      EXECUTE IMMEDIATE v_sql INTO v_min_date;
+      
+      DBMS_OUTPUT.PUT_LINE('Table: ' || r_table.table_name || ', Min INSERT_DTM: ' || TO_CHAR(v_min_date, 'YYYY-MM-DD HH24:MI:SS'));
+      DBMS_OUTPUT.PUT_LINE('---');
+      
+    EXCEPTION
+      WHEN OTHERS THEN
+        DBMS_OUTPUT.PUT_LINE('Error processing table: ' || r_table.table_name || ' - ' || SQLERRM);
+        DBMS_OUTPUT.PUT_LINE('---');
+    END;
+    
+    -- Flush the buffer to ensure immediate output
+    DBMS_OUTPUT.FLUSH;
   END LOOP;
+  
 END;
-```
-
-```sql
-DECLARE
-  v_sql VARCHAR2(4000);
-  v_count NUMBER := 0;
-BEGIN
-  FOR rec IN (SELECT table_name
-              FROM all_tab_columns
-              WHERE column_name = 'INSERT_DTM' AND owner = 'SCH1'
-              AND ROWNUM <= 5) LOOP
-    v_sql := 'SELECT ''' || rec.table_name || ''' AS table_name, MIN(insert_dtm) AS min_insert_dtm ' ||
-             'FROM ' || rec.table_name || ' WHERE insert_dtm IS NOT NULL';
-    EXECUTE IMMEDIATE v_sql;
-    v_count := v_count + 1;
-  END LOOP;
-END;
-```
-
-```sql
-DECLARE
-  v_sql VARCHAR2(4000);
-BEGIN
-  FOR rec IN (SELECT table_name
-              FROM all_tab_columns
-              WHERE column_name = 'INSERT_DTM') LOOP
-    v_sql := 'SELECT ''' || rec.table_name || ''' AS table_name, MIN(insert_dtm) AS min_insert_dtm ' ||
-             'FROM ' || rec.table_name || ' WHERE insert_dtm IS NOT NULL';
-    EXECUTE IMMEDIATE v_sql;
-  END LOOP;
-END;
-```
-
-```bash
-awk '!/^#|^$/ {print NR, $0}' ~/.ssh/authorized_keys | while read -r num line; do 
-    echo -n "Row $num: "; 
-    key_part=$(echo "$line" | awk '{for(i=1;i<=NF;i++) if($i ~ /^(ssh-rsa|ssh-dss|ecdsa-sha2|ssh-ed25519)/) {print $i, $(i+1); exit}}'); 
-    echo "$key_part" | ssh-keygen -lf - | awk '{print $2}'; 
-    if [[ "$line" =~ from= ]]; then 
-        echo "    From: $(echo "$line" | sed -n 's/^.*from="\([^"]*\)".*$/\1/p')"; 
-    fi; 
-    if [[ "$line" =~ command= ]]; then 
-        echo "    Command: $(echo "$line" | sed -n 's/^.*command="\([^"]*\)".*$/\1/p')"; 
-    fi; 
-done
+/
 ```
 
 ```bash
