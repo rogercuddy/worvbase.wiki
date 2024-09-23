@@ -5,6 +5,59 @@
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
 
+```bash
+#!/bin/bash
+
+# Usage: ./find_junk_files.sh <directory>
+
+if [ $# -eq 0 ]; then
+    echo "Usage: $0 <directory>"
+    exit 1
+fi
+
+search_dir="$1"
+
+# Find junk files
+find "$search_dir" \
+    -type f \( \
+    -name "*~" -o \
+    -name "*.bak" -o \
+    -name "*.bk" -o \
+    -name "*.backup" -o \
+    -name "*.bkup" -o \
+    -name "*.tmp" -o \
+    -name "*.temp" -o \
+    -name "*.swp" -o \
+    -name ".*.swp" -o \
+    -name "*.swo" -o \
+    -name ".*.swo" -o \
+    -name "*.swn" -o \
+    -name ".*.swn" -o \
+    -name "*.swx" -o \
+    -name ".*.swx" -o \
+    -name "*.old" -o \
+    -name "*.orig" -o \
+    -name "*.BACKUP.*" -o \
+    -name "*.BASE.*" -o \
+    -name "*.LOCAL.*" -o \
+    -name "*.REMOTE.*" -o \
+    -name "*.pacnew" -o \
+    -name "*.pacsave" -o \
+    -name "core" -o \
+    -name "*.stackdump" -o \
+    -regex ".*\.[0-9]{8}" -o \
+    -regex ".*\.[0-9]{6}" -o \
+    -regex ".*\.[0-9]{4}-[0-9]{2}-[0-9]{2}" -o \
+    -regex ".*\.[0-9]{2}-[0-9]{2}-[0-9]{4}" \
+    \) -print
+
+echo "Search complete. These are potential junk files. Please review before deleting."
+```
+
+```bash
+find /path/to/search -type f \( -name "*~" -o -name "*.bak" -o -name "*.bk" -o -name "*.backup" -o -name "*.bkup" -o -name "*.tmp" -o -name "*.temp" -o -name "*.swp" -o -name ".*.swp" -o -name "*.swo" -o -name ".*.swo" -o -name "*.swn" -o -name ".*.swn" -o -name "*.swx" -o -name ".*.swx" -o -name "*.old" -o -name "*.orig" -o -name "*.BACKUP.*" -o -name "*.BASE.*" -o -name "*.LOCAL.*" -o -name "*.REMOTE.*" -o -name "*.pacnew" -o -name "*.pacsave" -o -name "core" -o -name "*.stackdump" -o -regex ".*\.[0-9]{8}" -o -regex ".*\.[0-9]{6}" -o -regex ".*\.[0-9]{4}-[0-9]{2}-[0-9]{2}" -o -regex ".*\.[0-9]{2}-[0-9]{2}-[0-9]{4}" \) -print
+```
+
 ## pytags
 ```vim
 let g:tagbar_type_python = {
