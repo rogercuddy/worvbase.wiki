@@ -5,7 +5,24 @@
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
 
-```plsql
+```sql
+DECLARE
+  v_sql VARCHAR2(4000);
+  v_count NUMBER := 0;
+BEGIN
+  FOR rec IN (SELECT table_name
+              FROM all_tab_columns
+              WHERE column_name = 'INSERT_DTM' AND owner = 'SCH1'
+              AND ROWNUM <= 5) LOOP
+    v_sql := 'SELECT ''' || rec.table_name || ''' AS table_name, MIN(insert_dtm) AS min_insert_dtm ' ||
+             'FROM ' || rec.table_name || ' WHERE insert_dtm IS NOT NULL';
+    EXECUTE IMMEDIATE v_sql;
+    v_count := v_count + 1;
+  END LOOP;
+END;
+```
+
+```sql
 DECLARE
   v_sql VARCHAR2(4000);
 BEGIN
