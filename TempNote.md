@@ -5,6 +5,80 @@
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
 
+```bash
+#!/bin/bash
+
+# Default file path
+DEFAULT_FILE="/banktools/sshkeys/ssh/${USER}/authorized_keys"
+FILE="$DEFAULT_FILE"
+VERBOSE=0
+
+# Function to print usage
+usage() {
+  echo "Usage: $0 [--verbose|-v] [authorized_keys file]"
+  exit 1
+}
+
+# Parse command line options
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -v|--verbose)
+      VERBOSE=1
+      shift
+      ;;
+    -*)
+      usage
+      ;;
+    *)
+      FILE="$1"
+      shift
+      ;;
+  esac
+done
+
+# Check if file exists
+if [[ ! -f "$FILE" ]]; then
+  echo "File not found: $FILE"
+  exit 1
+fi
+
+# Process each line of the authorized_keys file
+line_number=0
+while IFS= read -r line; do
+  ((line_number++))
+
+  # Skip comment lines
+  if [[ "$line" =~ ^# ]] || [[ -z "$line" ]]; then
+    continue
+  fi
+
+  # Extract the key portion (skip 'from=' and 'command=' parts)
+  key=$(echo "$line" | sed -E 's/(^|\s)(from|command)=[^,]*[,]?//g' | awk '{print $2, $3}')
+
+  # If the key is still empty, skip this line (could be malformed)
+  if [[ -z "$key" ]]; then
+    continue
+  fi
+
+  # Get the fingerprint of the key
+  fingerprint=$(echo "$key" | ssh-keygen -lf /dev/stdin 2>/dev/null)
+
+  if [[ $? -ne 0 ]]; then
+    echo "Error processing key on line $line_number"
+    continue
+  fi
+
+  # Output line number and fingerprint
+  echo "Line $line_number: $fingerprint"
+
+  # If verbose, print the entire key
+  if [[ $VERBOSE -eq 1 ]]; then
+    echo "Public Key: $key"
+  fi
+done < "$FILE"
+
+```
+
 
 ```bash
 #!/bin/bash
