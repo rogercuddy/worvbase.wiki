@@ -47,15 +47,18 @@ line_number=0
 while IFS= read -r line; do
   ((line_number++))
 
-  # Skip comment lines
+  # Skip comment lines and empty lines
   if [[ "$line" =~ ^# ]] || [[ -z "$line" ]]; then
     continue
   fi
 
-  # Extract the key portion (skip 'from=' and 'command=' parts)
-  key=$(echo "$line" | sed -E 's/(^|\s)(from|command)=[^,]*[,]?//g' | awk '{print $2, $3}')
+  # Remove `from=` and `command=` sections if present
+  clean_line=$(echo "$line" | sed -E 's/(^|\s)(from|command)=[^,]*[,]?//g')
 
-  # If the key is still empty, skip this line (could be malformed)
+  # Extract the key portion (this typically starts with 'ssh-' or 'ecdsa-')
+  key=$(echo "$clean_line" | grep -oE '(ssh-(rsa|ed25519)|ecdsa-sha2-nistp256) [^ ]+')
+
+  # If key is still empty, skip this line
   if [[ -z "$key" ]]; then
     continue
   fi
