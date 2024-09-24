@@ -5,6 +5,123 @@
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
 
+```bash
+#!/bin/bash
+
+# move_junk_files.sh
+# Description: Searches for junk files in a source directory and moves them to a target directory,
+#              preserving the directory structure.
+
+# Exit immediately if a command exits with a non-zero status
+set -e
+
+# Function to display usage information
+usage() {
+    echo "Usage: $0 SEARCH_DIR TARGET_DIR"
+    echo "  SEARCH_DIR: Directory to search for junk files."
+    echo "  TARGET_DIR: Directory where junk files will be moved."
+    exit 1
+}
+
+# Check if the correct number of arguments is provided
+if [ "$#" -ne 2 ]; then
+    echo "Error: Invalid number of arguments."
+    usage
+fi
+
+# Assign arguments to variables
+SEARCH_DIR="$1"
+TARGET_DIR="$2"
+
+# Remove trailing slashes for consistency
+SEARCH_DIR="${SEARCH_DIR%/}"
+TARGET_DIR="${TARGET_DIR%/}"
+
+# Check if SEARCH_DIR exists and is a directory
+if [ ! -d "$SEARCH_DIR" ]; then
+    echo "Error: SEARCH_DIR '$SEARCH_DIR' does not exist or is not a directory."
+    exit 1
+fi
+
+# Create TARGET_DIR if it does not exist
+if [ ! -d "$TARGET_DIR" ]; then
+    echo "Creating TARGET_DIR '$TARGET_DIR'..."
+    mkdir -p "$TARGET_DIR"
+    if [ $? -ne 0 ]; then
+        echo "Error: Failed to create TARGET_DIR '$TARGET_DIR'."
+        exit 1
+    fi
+fi
+
+# Inform the user about the operation
+echo "Searching for junk files in '$SEARCH_DIR'..."
+echo "Moving found junk files to '$TARGET_DIR'..."
+
+# Execute the find command and process each found file
+find "$SEARCH_DIR" \
+    -type f \( \
+        -name "*~" -o \
+        -name "*.bak" -o \
+        -name "*.bk" -o \
+        -name "*.backup" -o \
+        -name "*.bkup" -o \
+        -name "*.tmp" -o \
+        -name "*.temp" -o \
+        -name "*.swp" -o \
+        -name ".*.swp" -o \
+        -name "*.swo" -o \
+        -name ".*.swo" -o \
+        -name "*.swn" -o \
+        -name ".*.swn" -o \
+        -name "*.swx" -o \
+        -name ".*.swx" -o \
+        -name "*.old" -o \
+        -name "*.orig" -o \
+        -name "*.BACKUP.*" -o \
+        -name "*.BASE.*" -o \
+        -name "*.LOCAL.*" -o \
+        -name "*.REMOTE.*" -o \
+        -name "*.pacnew" -o \
+        -name "*.pacsave" -o \
+        -name "core" -o \
+        -name "*.stackdump" -o \
+        -regex ".*\.[0-9]{8}" -o \
+        -regex ".*\.[0-9]{6}" -o \
+        -regex ".*\.[0-9]{4}-[0-9]{2}-[0-9]{2}" -o \
+        -regex ".*\.[0-9]{2}-[0-9]{2}-[0-9]{4}" \
+    \) -print0 | while IFS= read -r -d '' FILE; do
+        # Compute the relative path of the file from SEARCH_DIR
+        RELATIVE_PATH="${FILE#$SEARCH_DIR/}"
+
+        # Determine the target file path
+        TARGET_FILE="$TARGET_DIR/$RELATIVE_PATH"
+
+        # Determine the target directory path
+        TARGET_FILE_DIR="$(dirname "$TARGET_FILE")"
+
+        # Create the target directory if it doesn't exist
+        if [ ! -d "$TARGET_FILE_DIR" ]; then
+            mkdir -p "$TARGET_FILE_DIR"
+            if [ $? -ne 0 ]; then
+                echo "Error: Failed to create directory '$TARGET_FILE_DIR'. Skipping file '$FILE'."
+                continue
+            fi
+        fi
+
+        # Move the file to the target directory
+        mv "$FILE" "$TARGET_FILE"
+        if [ $? -eq 0 ]; then
+            echo "Moved: '$FILE' -> '$TARGET_FILE'"
+        else
+            echo "Error: Failed to move '$FILE' to '$TARGET_FILE'."
+        fi
+    done
+
+echo "Junk files have been successfully moved to '$TARGET_DIR'."
+
+exit 0
+
+```
 
 ```bash
 #!/bin/bash
