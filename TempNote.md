@@ -9,7 +9,7 @@
 #!/bin/bash
 
 # Description:
-# This script lists all Git branches that have been merged into the 'develop' branch
+# This script lists all remote Git branches that have been merged into the 'develop' branch
 # and have not had any commits in the last six months. For each such branch, it
 # displays the last committer, branch name, and last commit date, sorted accordingly.
 
@@ -29,28 +29,40 @@ if ! git rev-parse --is-inside-work-tree &> /dev/null; then
     usage
 fi
 
-# Define the target branch
+# Define the target branch and remote
 TARGET_BRANCH="develop"
+REMOTE_NAME="origin"
 
-# Verify that the target branch exists
-if ! git show-ref --verify --quiet "refs/heads/$TARGET_BRANCH"; then
-    echo "Error: Branch '$TARGET_BRANCH' does not exist."
+# Fetch the latest information from the remote repository
+echo "Fetching latest branches from remote..."
+git fetch --all --prune
+
+# Verify that the target branch exists on the remote
+if ! git show-ref --verify --quiet "refs/remotes/${REMOTE_NAME}/${TARGET_BRANCH}"; then
+    echo "Error: Remote branch '${REMOTE_NAME}/${TARGET_BRANCH}' does not exist."
     exit 1
 fi
 
 # Calculate the epoch time for six months ago
 six_months_ago_epoch=$(date -d "6 months ago" +%s)
 
-# Retrieve all branches merged into the target branch, excluding the target branch itself
-merged_branches=$(git branch --merged "$TARGET_BRANCH" | sed 's/^[ *]*//' | grep -v "^${TARGET_BRANCH}$")
+# Retrieve all remote branches merged into the target branch, excluding the target branch itself
+merged_branches=$(git branch -r --merged "${REMOTE_NAME}/${TARGET_BRANCH}" | \
+    sed "s#^\s*${REMOTE_NAME}/##" | \
+    grep -v "^${TARGET_BRANCH}$")
 
 # Initialize an array to hold the output lines
 output_lines=()
 
 # Iterate over each merged branch
 for branch in $merged_branches; do
+    # Skip HEAD or other non-branch refs
+    if [[ "$branch" == "HEAD" ]]; then
+        continue
+    fi
+
     # Get the last commit's committer name and commit date in ISO format
-    commit_info=$(git log -1 --format="%cn|%ci" "$branch")
+    commit_info=$(git log -1 --format="%cn|%ci" "${REMOTE_NAME}/${branch}")
     committer=$(echo "$commit_info" | cut -d'|' -f1)
     commit_date=$(echo "$commit_info" | cut -d'|' -f2)
 
@@ -66,7 +78,7 @@ done
 
 # Check if there are any qualifying branches
 if [ ${#output_lines[@]} -eq 0 ]; then
-    echo "No branches have been merged into '$TARGET_BRANCH' with last commit older than six months."
+    echo "No remote branches have been merged into '${REMOTE_NAME}/${TARGET_BRANCH}' with last commit older than six months."
     exit 0
 fi
 
@@ -79,6 +91,7 @@ echo -e "Committer\tBranch\tLast Commit Date"
 echo -e "$sorted_output"
 
 exit 0
+
 ```
 
 
