@@ -19,7 +19,43 @@ done
 ```
 
 ```bash
+#!/bin/bash
 
+# Ensure we're in a Git repository
+if ! git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+    echo "Error: Not in a Git repository"
+    exit 1
+fi
+
+# Get the current date in seconds since epoch
+current_date=$(date +%s)
+
+# Calculate the date 6 months ago in seconds since epoch
+six_months_ago=$((current_date - 15552000))  # 15552000 seconds = 180 days
+
+# Get all merged branches
+git branch --merged develop | grep -v "^\*" | while read branch; do
+    # Get the last commit hash for the branch
+    last_commit=$(git rev-parse $branch)
+    
+    # Get the commit date in seconds since epoch
+    commit_date=$(git show -s --format=%ct $last_commit)
+    
+    # Check if the commit is older than 6 months
+    if [ $commit_date -lt $six_months_ago ]; then
+        # Get the formatted date
+        formatted_date=$(git show -s --format=%cd --date=short $last_commit)
+        
+        # Get the committer name
+        committer=$(git show -s --format=%cn $last_commit)
+        
+        # Output the information
+        echo "Branch: $branch"
+        echo "Last commit date: $formatted_date"
+        echo "Last committer: $committer"
+        echo "---"
+    fi
+done
 ```
 
 
