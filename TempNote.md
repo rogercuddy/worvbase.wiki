@@ -6,56 +6,79 @@
 [IsFileOwner](#isfileowner)  
 
 ```bash
-git checkout develop
-git for-each-ref --format='%(refname:short)' refs/heads | while read branch; do
-  if git branch --merged | grep -q "$branch"; then
-    last_commit=$(git log -1 --format=%ci $branch)
-    if [[ $last_commit < $(date -d "6 months ago" "+%Y-%m-%d %H:%M:%S") ]]; then
-      developer=$(git log -1 --format=%an $branch)
-      echo "$branch: $developer"
-    fi
-  fi
-done
-```
-
-```bash
 #!/bin/bash
 
-# Ensure we're in a Git repository
-if ! git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
-    echo "Error: Not in a Git repository"
+# Description:
+# This script lists all Git branches that have been merged into the 'develop' branch
+# and have not had any commits in the last six months. For each such branch, it
+# displays the last committer, branch name, and last commit date, sorted accordingly.
+
+# Exit immediately if a command exits with a non-zero status
+set -e
+
+# Function to display usage information
+usage() {
+    echo "Usage: $0"
+    echo "Ensure you're inside a Git repository and have access to the 'develop' branch."
+    exit 1
+}
+
+# Check if inside a Git repository
+if ! git rev-parse --is-inside-work-tree &> /dev/null; then
+    echo "Error: This script must be run inside a Git repository."
+    usage
+fi
+
+# Define the target branch
+TARGET_BRANCH="develop"
+
+# Verify that the target branch exists
+if ! git show-ref --verify --quiet "refs/heads/$TARGET_BRANCH"; then
+    echo "Error: Branch '$TARGET_BRANCH' does not exist."
     exit 1
 fi
 
-# Get the current date in seconds since epoch
-current_date=$(date +%s)
+# Calculate the epoch time for six months ago
+six_months_ago_epoch=$(date -d "6 months ago" +%s)
 
-# Calculate the date 6 months ago in seconds since epoch
-six_months_ago=$((current_date - 15552000))  # 15552000 seconds = 180 days
+# Retrieve all branches merged into the target branch, excluding the target branch itself
+merged_branches=$(git branch --merged "$TARGET_BRANCH" | sed 's/^[ *]*//' | grep -v "^${TARGET_BRANCH}$")
 
-# Get all merged branches
-git branch --merged develop | grep -v "^\*" | while read branch; do
-    # Get the last commit hash for the branch
-    last_commit=$(git rev-parse $branch)
-    
-    # Get the commit date in seconds since epoch
-    commit_date=$(git show -s --format=%ct $last_commit)
-    
-    # Check if the commit is older than 6 months
-    if [ $commit_date -lt $six_months_ago ]; then
-        # Get the formatted date
-        formatted_date=$(git show -s --format=%cd --date=short $last_commit)
-        
-        # Get the committer name
-        committer=$(git show -s --format=%cn $last_commit)
-        
-        # Output the information
-        echo "Branch: $branch"
-        echo "Last commit date: $formatted_date"
-        echo "Last committer: $committer"
-        echo "---"
+# Initialize an array to hold the output lines
+output_lines=()
+
+# Iterate over each merged branch
+for branch in $merged_branches; do
+    # Get the last commit's committer name and commit date in ISO format
+    commit_info=$(git log -1 --format="%cn|%ci" "$branch")
+    committer=$(echo "$commit_info" | cut -d'|' -f1)
+    commit_date=$(echo "$commit_info" | cut -d'|' -f2)
+
+    # Convert the commit date to epoch time for comparison
+    commit_epoch=$(date -d "$commit_date" +%s)
+
+    # Check if the last commit is older than six months
+    if [ "$commit_epoch" -le "$six_months_ago_epoch" ]; then
+        # Append the information to the output array
+        output_lines+=("$committer\t$branch\t$commit_date")
     fi
 done
+
+# Check if there are any qualifying branches
+if [ ${#output_lines[@]} -eq 0 ]; then
+    echo "No branches have been merged into '$TARGET_BRANCH' with last commit older than six months."
+    exit 0
+fi
+
+# Sort the output by committer, branch name, then commit date
+# Using sort's default lexicographical order
+sorted_output=$(printf "%s\n" "${output_lines[@]}" | sort)
+
+# Display the sorted output
+echo -e "Committer\tBranch\tLast Commit Date"
+echo -e "$sorted_output"
+
+exit 0
 ```
 
 
