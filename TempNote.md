@@ -6,8 +6,22 @@
 [IsFileOwner](#isfileowner)  
 
 ```bash
+git checkout develop
+git for-each-ref --format='%(refname:short)' refs/heads | while read branch; do
+  if git branch --merged | grep -q "$branch"; then
+    last_commit=$(git log -1 --format=%ci $branch)
+    if [[ $last_commit < $(date -d "6 months ago" "+%Y-%m-%d %H:%M:%S") ]]; then
+      developer=$(git log -1 --format=%an $branch)
+      echo "$branch: $developer"
+    fi
+  fi
+done
+```
+
+```bash
 
 ```
+
 
 ```bash
 #!/bin/bash
