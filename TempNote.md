@@ -5,6 +5,50 @@
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
 
+```text
+1. Error Handling Patterns:
+Result Type: Use a result type that encapsulates both success and failure states, often including an error code or message. This pattern is common in functional programming languages and can be implemented in languages like Rust or Swift.
+Either Type: Similar to the Result type, using an Either type (or similar constructs) allows you to represent a value that can be either a success or an error, along with associated information.
+2. State Machine Pattern:
+Implement a state machine to represent various states of operation. Each state can have defined transitions based on known error codes, and you can handle unknown states separately.
+3. Command Pattern:
+The Command Pattern allows you to encapsulate requests as objects. You can define a command that includes a method for executing the action and a method for checking the result, which can include specific error handling based on known codes and a fallback for unknown codes.
+4. Strategy Pattern:
+Use different strategies for handling known error codes versus unknown ones. This allows for flexible handling and the ability to extend the error handling logic without modifying existing code.
+Example Pseudocode:
+Here’s a brief example that combines these concepts:
+```
+
+```python
+
+Copy
+class Response:
+    def __init__(self, success, error_code=None):
+        self.success = success
+        self.error_code = error_code
+
+def handle_response(response):
+    if response.success:
+        return "Operation succeeded!"
+    elif response.error_code in known_error_codes:
+        return f"Known error occurred: {response.error_code}"
+    else:
+        return "Unknown error occurred."
+
+# Usage
+response = Response(success=False, error_code="404")
+print(handle_response(response))  # Known error
+
+response = Response(success=False, error_code="999")
+print(handle_response(response))  # Unknown error
+```
+```text
+Key Takeaways:
+Use structured error handling to differentiate between known and unknown error states.
+Implement patterns that allow for flexibility and clarity in managing errors.
+Ensure that your error handling strategy is well-documented and easy to maintain.
+```
+
 ```bash
 #!/bin/bash
 
