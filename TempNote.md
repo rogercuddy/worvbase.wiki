@@ -5,6 +5,54 @@
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
 
+## LatestCommit
+```bash
+#!/bin/bash
+
+# Set the parent directory containing all your git repositories
+PARENT_DIR="/path/to/your/common/directory"
+
+# Navigate to the parent directory
+cd "$PARENT_DIR" || { echo "Directory not found: $PARENT_DIR"; exit 1; }
+
+# Initialize an array to store the results
+declare -a results
+
+# Loop through each subdirectory
+for repo in */; do
+    # Check if the directory is a git repository
+    if [ -d "$repo/.git" ]; then
+        # Navigate into the repository
+        cd "$repo" || continue
+
+        # Fetch updates (optional, uncomment if needed)
+        # git fetch --all > /dev/null 2>&1
+
+        # Get the latest commit across all branches
+        latest_commit=$(git for-each-ref --sort=-committerdate refs/heads/ --format="%(refname:short) | %(committerdate:iso8601)" | head -n 1)
+        
+        # Extract branch name and commit date
+        branch_name=$(echo "$latest_commit" | cut -d'|' -f1 | xargs)
+        commit_date=$(echo "$latest_commit" | cut -d'|' -f2 | xargs)
+        
+        # Append the result to the array
+        results+=("$(basename "$repo") | $commit_date | $branch_name")
+
+        # Return to the parent directory
+        cd "$PARENT_DIR" || exit
+    fi
+done
+
+# Print the results in a table format
+echo -e "Repository\t| Latest Commit Date     \t| Branch"
+echo "--------------------------------------------------------------"
+for line in "${results[@]}"; do
+    echo -e "$line"
+done
+
+```
+
+
 ```text
 1. Error Handling Patterns:
 Result Type: Use a result type that encapsulates both success and failure states, often including an error code or message. This pattern is common in functional programming languages and can be implemented in languages like Rust or Swift.
