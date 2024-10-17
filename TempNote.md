@@ -5,6 +5,34 @@
 [Simple Http Server Demo](#simplehttpserverdemo)  
 [IsFileOwner](#isfileowner)  
 
+```python
+def read_file_with_fallback(file_path):
+    encodings = ['utf-8', 'iso-8859-1', 'windows-1252', 'ascii', 'latin-1']
+    
+    for encoding in encodings:
+        try:
+            with open(file_path, 'r', encoding=encoding) as file:
+                content = file.read()
+            print(f"Successfully read the file using {encoding} encoding.")
+            return content
+        except UnicodeDecodeError:
+            print(f"Failed to decode with {encoding}. Trying next encoding...")
+    
+    print("Failed to read the file with any of the specified encodings.")
+    return None
+
+# Example usage
+file_path = 'path/to/your/file.txt'
+file_content = read_file_with_fallback(file_path)
+
+if file_content is not None:
+    print("File content:")
+    print(file_content)
+else:
+    print("Unable to read the file.")
+```
+
+
 ## LatestCommit
 ```bash
 #!/bin/bash
