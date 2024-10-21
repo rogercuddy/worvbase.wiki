@@ -1,4 +1,43 @@
 
+## ID05
+```python
+def validate_email(email):
+    regex = r'''^(?:(?:[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+)*)|(?:"(?:[\x01-\x08\x0b\x0c\x0e-\x1f\x21\x23-\x5b\x5d-\x7f]|\\[\x01-\x09\x0b\x0c\x0e-\x7f])*"))@(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}|(?:\[(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?){3}\]))$'''
+    if re.fullmatch(regex, email):
+        return True
+    else:
+        return False
+```
+
+```bash
+#!/bin/bash
+
+validate_email() {
+    local email="$1"
+    # Define a regex pattern for basic email validation
+    local regex="^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"
+
+    if [[ $email =~ $regex ]]; then
+        echo "Valid email."
+        return 0
+    else
+        echo "Invalid email."
+        return 1
+    fi
+}
+
+# Example Usage
+email="user@example.com"
+validate_email "$email"
+
+```
+
+```bash
+
+
+```text
+
+```
 
 ## ID04
 ```bash
