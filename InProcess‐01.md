@@ -1,4 +1,112 @@
 
+
+## ID04
+```bash
+EMAIL="user@example.com"
+sed -i.bak -E "s/(^|,)[[:space:]]*$EMAIL[[:space:]]*(,|$)/\1\2/g; s/,,/,/g; s/^,//; s/,$//" file1 file2 ...
+
+
+
+```
+
+```bash
+EMAIL="user@example.com"
+perl -i.bak -pe '
+    s/(?<=^|,)\s*\Q$ENV{EMAIL}\E\s*(?=,|$)//g;
+    s/,,/,/g;
+    s/^,|,$//g;
+' file1 file2 ...
+
+```
+
+```text
+To perform an in-place removal of a specific email address from files on Linux—especially when the email might be part of a comma-separated list—you can use the sed command. This approach ensures that the list remains valid by correctly handling commas before and after the removed email.
+
+Here's a step-by-step guide:
+
+Using sed for In-Place Removal
+Define the Email to Remove:
+
+First, assign the email address you want to remove to a shell variable. This makes the command reusable for different emails.
+
+bash
+Copy code
+EMAIL="user@example.com"
+Run the sed Command:
+
+Use the following sed command to remove the specified email address from your target files. This command handles cases where the email is at the beginning, middle, or end of a comma-separated list.
+
+bash
+Copy code
+sed -i.bak -E "s/(^|,)[[:space:]]*$EMAIL[[:space:]]*(,|$)/\1\2/g; s/,,/,/g; s/^,//; s/,$//" file1 file2 ...
+Explanation of the Command:
+
+sed: Stream editor for filtering and transforming text.
+-i.bak: Edits files in place and creates a backup with the .bak extension. If you don't want a backup, you can use -i alone, but it's safer to keep backups.
+-E: Enables extended regular expressions for more concise patterns.
+"s/(^|,)[[:space:]]*$EMAIL[[:space:]]*(,|$)/\1\2/g;:
+Pattern Breakdown:
+(^|,): Matches the start of a line (^) or a comma (,), capturing it as \1.
+[[:space:]]*: Matches any optional whitespace characters.
+$EMAIL: The email address to remove.
+[[:space:]]*: Matches any optional whitespace characters after the email.
+(,|$): Matches a comma or the end of the line ($), capturing it as \2.
+Replacement: Replaces the entire matched pattern with \1\2, effectively removing the email and adjusting surrounding commas as needed.
+g: Applies the substitution globally on each line.
+s/,,/,/g;: Replaces any double commas resulting from the removal with a single comma.
+s/^,//;: Removes a leading comma if the email was at the start of the list.
+s/,$//: Removes a trailing comma if the email was at the end of the list.
+file1 file2 ...: Replace these with the actual filenames you want to process. You can also use wildcards (e.g., *.txt) to target multiple files.
+Example Usage:
+
+Suppose you have a file named contacts.txt containing the following line:
+
+sql
+Copy code
+alice@example.com, user@example.com, bob@example.com
+Running the command:
+
+bash
+Copy code
+EMAIL="user@example.com"
+sed -i.bak -E "s/(^|,)[[:space:]]*$EMAIL[[:space:]]*(,|$)/\1\2/g; s/,,/,/g; s/^,//; s/,$//" contacts.txt
+Resulting contacts.txt:
+
+graphql
+Copy code
+alice@example.com, bob@example.com
+A backup of the original file (contacts.txt.bak) will contain the unmodified content.
+
+Alternative Approach Using perl
+If you prefer using perl, here's an alternative command that achieves the same result:
+
+bash
+Copy code
+EMAIL="user@example.com"
+perl -i.bak -pe '
+    s/(?<=^|,)\s*\Q$ENV{EMAIL}\E\s*(?=,|$)//g;
+    s/,,/,/g;
+    s/^,|,$//g;
+' file1 file2 ...
+Explanation:
+
+perl: The Perl interpreter.
+-i.bak: Edits files in place with a .bak backup.
+-pe: Executes the provided script while looping over each line.
+s/(?<=^|,)\s*\Q$ENV{EMAIL}\E\s*(?=,|$)//g;: Uses a regex to remove the specified email, ensuring it's preceded by the start or a comma and followed by a comma or the end.
+s/,,/,/g;: Replaces double commas with single commas.
+s/^,|,$//g;: Removes leading or trailing commas.
+Notes
+Backup Files: Both methods create backup files (.bak). If you don't want backups, you can modify the -i.bak option to -i (for sed) or -i without an extension (for perl), but it's recommended to keep backups to prevent accidental data loss.
+
+Handling Spaces: The commands account for optional spaces around commas and email addresses, ensuring robust removal even if the list has inconsistent spacing.
+
+Multiple Files: You can process multiple files at once by listing them after the command or using wildcards like *.txt.
+
+Conclusion
+Using sed (or perl), you can effectively remove a specific email address from files containing comma-separated lists, ensuring the integrity of the list format. Choose the method you're more comfortable with and adjust the commands as needed for your specific use case.
+```
+
 ## ID03
 ```text
 1. Add (A)
