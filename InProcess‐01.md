@@ -29,22 +29,13 @@ validate_email() {
 # Example Usage
 email="user@example.com"
 validate_email "$email"
-
-```
-
-```bash
-
-
-```text
-
 ```
 
 ## ID04
 ```bash
+
 EMAIL="user@example.com"
 sed -i.bak -E "s/(^|,)[[:space:]]*$EMAIL[[:space:]]*(,|$)/\1\2/g; s/,,/,/g; s/^,//; s/,$//" file1 file2 ...
-
-
 
 ```
 
