@@ -1,3 +1,65 @@
+## ID06
+```python
+import os
+import re
+
+def clean_email_line(line, email_to_remove):
+    # Extract the email addresses part after the colon
+    prefix = line.split(':', 1)[0] + ':'
+    emails_part = line.split(':', 1)[1].strip()
+    
+    # Split emails, clean whitespace, and filter out the target email
+    emails = [e.strip() for e in emails_part.split(',')]
+    emails = [e for e in emails if e.lower() != email_to_remove.lower()]
+    
+    # Reconstruct the line if there are remaining emails
+    if emails:
+        return prefix + ','.join(emails)
+    return prefix
+
+def process_files(directory, email_to_remove):
+    empty_to_files = []
+    
+    for filename in os.listdir(directory):
+        if not filename.endswith('.txt'):  # Adjust file extension as needed
+            continue
+            
+        file_path = os.path.join(directory, filename)
+        modified_lines = []
+        has_empty_to = False
+        
+        with open(file_path, 'r') as file:
+            for line in file:
+                if line.startswith('-EMAILTO:'):
+                    modified_line = clean_email_line(line, email_to_remove)
+                    if modified_line == '-EMAILTO:':
+                        has_empty_to = True
+                    modified_lines.append(modified_line)
+                elif line.startswith('-EmailCC:'):
+                    modified_line = clean_email_line(line, email_to_remove)
+                    modified_lines.append(modified_line)
+                else:
+                    modified_lines.append(line.rstrip())
+        
+        if has_empty_to:
+            empty_to_files.append(filename)
+            
+        # Write the modified content back to the file
+        with open(file_path, 'w') as file:
+            file.write('\n'.join(modified_lines))
+    
+    # Print files with empty EMAILTO
+    if empty_to_files:
+        print("\nFiles with empty EMAILTO after removal:")
+        for filename in empty_to_files:
+            print(filename)
+
+# Example usage
+if __name__ == "__main__":
+    email_to_remove = input("Enter email address to remove: ")
+    directory_path = input("Enter directory path: ")
+    process_files(directory_path, email_to_remove)
+```
 
 ## ID05
 ```python
