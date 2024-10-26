@@ -1,64 +1,94 @@
 ## ID06
 ```python
 import os
+from lib.email_utils import process_email_block
+
+# Constants
+MAIN_DIRECTORY = "/path/to/your/sql/files"  # Replace with the path to your directory containing .sql files
+EXCLUDED_EMAILS = ["email1@example.com", "email2@example.com"]  # Replace with the emails to remove
+
+
+def process_single_file(file_path: str, exclude_emails: list) -> None:
+    """
+    Process a single .sql file to remove specified email addresses.
+    Args:
+        file_path (str): Path to the .sql file.
+        exclude_emails (list): List of email addresses to be removed.
+    """
+    # Read the content of the .sql file
+    with open(file_path, 'r', encoding='utf-8') as file:
+        content = file.read()
+    # Process the content to remove specified emails
+    modified_content = process_email_block(content, exclude_emails)
+    # Write the modified content back to the file
+    with open(file_path, 'w', encoding='utf-8') as file:
+        file.write(modified_content)
+    print(f"Processed file: {file_path}")
+
+
+def process_sql_files(directory_path: str, exclude_emails: list) -> None:
+    """
+    Processes all .sql files in the given directory to remove specified email addresses.
+    Args:
+        directory_path (str): Path to the directory containing .sql files.
+        exclude_emails (list): List of email addresses to be removed.
+    """
+    # Iterate over all files in the specified directory
+    for filename in os.listdir(directory_path):
+        # Process only .sql files
+        if filename.endswith(".sql"):
+            file_path = os.path.join(directory_path, filename)
+            process_single_file(file_path, exclude_emails)
+
+
+# Run the function with the specified directory and exclusion list
+process_sql_files(MAIN_DIRECTORY, EXCLUDED_EMAILS)
+
 import re
+from typing import List
 
-def clean_email_line(line, email_to_remove):
-    # Extract the email addresses part after the colon
-    prefix = line.split(':', 1)[0] + ':'
-    emails_part = line.split(':', 1)[1].strip()
-    
-    # Split emails, clean whitespace, and filter out the target email
-    emails = [e.strip() for e in emails_part.split(',')]
-    emails = [e for e in emails if e.lower() != email_to_remove.lower()]
-    
-    # Reconstruct the line if there are remaining emails
-    if emails:
-        return prefix + ','.join(emails)
-    return prefix
 
-def process_files(directory, email_to_remove):
-    empty_to_files = []
-    
-    for filename in os.listdir(directory):
-        if not filename.endswith('.txt'):  # Adjust file extension as needed
-            continue
-            
-        file_path = os.path.join(directory, filename)
-        modified_lines = []
-        has_empty_to = False
-        
-        with open(file_path, 'r') as file:
-            for line in file:
-                if line.startswith('-EMAILTO:'):
-                    modified_line = clean_email_line(line, email_to_remove)
-                    if modified_line == '-EMAILTO:':
-                        has_empty_to = True
-                    modified_lines.append(modified_line)
-                elif line.startswith('-EmailCC:'):
-                    modified_line = clean_email_line(line, email_to_remove)
-                    modified_lines.append(modified_line)
-                else:
-                    modified_lines.append(line.rstrip())
-        
-        if has_empty_to:
-            empty_to_files.append(filename)
-            
-        # Write the modified content back to the file
-        with open(file_path, 'w') as file:
-            file.write('\n'.join(modified_lines))
-    
-    # Print files with empty EMAILTO
-    if empty_to_files:
-        print("\nFiles with empty EMAILTO after removal:")
-        for filename in empty_to_files:
-            print(filename)
+def process_email_block(text: str, exclude_emails: List[str]) -> str:
+    """
+    Processes a block of text to remove specified email addresses from
+    the EmailTO and EmailCC lines, regardless of capitalization.
 
-# Example usage
-if __name__ == "__main__":
-    email_to_remove = input("Enter email address to remove: ")
-    directory_path = input("Enter directory path: ")
-    process_files(directory_path, email_to_remove)
+    Args:
+        text (str): The block of text containing EmailTO and EmailCC lines.
+        exclude_emails (List[str]): List of email addresses to be removed.
+
+    Returns:
+        str: The modified text with specified email addresses removed from EmailTO and EmailCC.
+    """
+    # Regex to match EmailTO and EmailCC lines, ignoring case
+    email_to_pattern = re.compile(r'(--emailto:)([^\n]+)', re.IGNORECASE)
+    email_cc_pattern = re.compile(r'(--emailcc:)([^\n]+)', re.IGNORECASE)
+
+    # Function to process and clean up email lists
+    def filter_emails(line: str, exclude_emails: List[str]) -> str:
+        # Split and strip individual emails
+        emails = [email.strip() for email in line.split(',')]
+        # Remove any emails that are in the exclusion list
+        filtered_emails = [email for email in emails if email not in exclude_emails]
+        # Join remaining emails with commas
+        return ','.join(filtered_emails)
+
+    # Process EmailTO line if it exists
+    email_to_match = email_to_pattern.search(text)
+    if email_to_match:
+        email_to_filtered = filter_emails(email_to_match.group(2), exclude_emails)
+        # Replace the EmailTO line in the text
+        text = email_to_pattern.sub(f"{email_to_match.group(1)}{email_to_filtered}", text)
+
+    # Process EmailCC line if it exists
+    email_cc_match = email_cc_pattern.search(text)
+    if email_cc_match:
+        email_cc_filtered = filter_emails(email_cc_match.group(2), exclude_emails)
+        # Replace the EmailCC line in the text
+        text = email_cc_pattern.sub(f"{email_cc_match.group(1)}{email_cc_filtered}", text)
+
+    return text
+
 ```
 
 ## ID05
