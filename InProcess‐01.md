@@ -1,5 +1,54 @@
 ## ID06
 ```python
+def process_email_block(text: str, exclude_emails: List[str]) -> str:
+    """
+    Processes a block of text to remove specified email addresses from
+    the EmailTO and EmailCC lines, regardless of capitalization.
+
+    Args:
+        text (str): The block of text containing EmailTO and EmailCC lines.
+        exclude_emails (List[str]): List of email addresses to be removed.
+
+    Returns:
+        str: The modified text with specified email addresses removed from EmailTO and EmailCC.
+    """
+    # Convert exclude_emails list to lowercase for case-insensitive matching
+    exclude_emails_lower = {email.lower() for email in exclude_emails}
+
+    # Regex to match EmailTO and EmailCC lines, ignoring case
+    email_to_pattern = re.compile(r'(--emailto:)([^\n]+)', re.IGNORECASE)
+    email_cc_pattern = re.compile(r'(--emailcc:)([^\n]+)', re.IGNORECASE)
+
+    # Function to process and clean up email lists
+    def filter_emails(line: str, exclude_emails: List[str]) -> str:
+        # Split and strip individual emails, convert to lowercase for case-insensitive comparison
+        emails = [email.strip() for email in line.split(',')]
+        # Remove any emails that match the exclusion list (case-insensitive)
+        filtered_emails = [email for email in emails if email.lower() not in exclude_emails_lower]
+        # Join remaining emails with commas
+        return ','.join(filtered_emails)
+
+    # Process EmailTO line if it exists
+    email_to_match = email_to_pattern.search(text)
+    if email_to_match:
+        email_to_filtered = filter_emails(email_to_match.group(2), exclude_emails)
+        # Replace the EmailTO line in the text
+        text = email_to_pattern.sub(f"{email_to_match.group(1)}{email_to_filtered}", text)
+
+    # Process EmailCC line if it exists
+    email_cc_match = email_cc_pattern.search(text)
+    if email_cc_match:
+        email_cc_filtered = filter_emails(email_cc_match.group(2), exclude_emails)
+        # Replace the EmailCC line in the text
+        text = email_cc_pattern.sub(f"{email_cc_match.group(1)}{email_cc_filtered}", text)
+
+    return text
+```
+
+
+
+
+```python
 import os
 from lib.email_utils import process_email_block
 
