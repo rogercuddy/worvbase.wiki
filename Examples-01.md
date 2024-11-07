@@ -1,4 +1,88 @@
 ```bash
+#!/bin/bash
+
+# Usage: ./key_fingerprint.sh /path/to/authorized_keys
+
+# Check if the authorized_keys file path is provided
+if [[ $# -ne 1 ]]; then
+    echo "Usage: $0 /path/to/authorized_keys"
+    exit 1
+fi
+
+AUTH_KEYS_FILE="$1"
+
+# Check if the file exists and is readable
+if [[ ! -f "$AUTH_KEYS_FILE" ]]; then
+    echo "Error: File '$AUTH_KEYS_FILE' does not exist."
+    exit 1
+elif [[ ! -r "$AUTH_KEYS_FILE" ]]; then
+    echo "Error: File '$AUTH_KEYS_FILE' is not readable."
+    exit 1
+fi
+
+# Initialize line counter
+line_num=0
+
+# Read the authorized_keys file line by line
+while IFS= read -r line || [[ -n "$line" ]]; do
+    ((line_num++))
+    
+    # Trim leading and trailing whitespace
+    line_trimmed="$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+
+    # Skip empty lines and lines starting with #
+    if [[ -z "$line_trimmed" || "$line_trimmed" == \#* ]]; then
+        continue
+    fi
+
+    # Split the line into fields
+    read -r -a fields <<< "$line_trimmed"
+
+    # Initialize variables to store key type and key data
+    key_type=""
+    key_data=""
+    
+    # Iterate over the fields to find the key type and key data
+    for ((i=0; i<${#fields[@]}; i++)); do
+        field="${fields[i]}"
+        
+        # Check if the field is a key type
+        if [[ "$field" =~ ^ssh-([a-zA-Z0-9]+)$ || "$field" =~ ^ecdsa-[a-zA-Z0-9]+$ ]]; then
+            key_type="$field"
+            # The next field should be the key data
+            if (( i + 1 < ${#fields[@]} )); then
+                key_data="${fields[i+1]}"
+            fi
+            break
+        fi
+    done
+
+    # Check if both key type and key data were found
+    if [[ -n "$key_type" && -n "$key_data" ]]; then
+        # Create a temporary file to store the key
+        tmpkey=$(mktemp)
+        echo "$key_type $key_data" > "$tmpkey"
+        
+        # Extract the fingerprint using ssh-keygen
+        # You can switch to SHA256 by adding -E sha256
+        fingerprint=$(ssh-keygen -lf "$tmpkey" | awk '{print $2}')
+        
+        # Remove the temporary file
+        rm -f "$tmpkey"
+        
+        # Output the line number and fingerprint
+        echo "Line $line_num: $fingerprint"
+    else
+        echo "Line $line_num: Unable to parse key."
+    fi
+
+done < "$AUTH_KEYS_FILE"
+```
+
+
+
+
+```bash
 ################################
 # Function: check_and_set_group_write_perms
 # Description: Checks if the user has write permissions to a file and its directory.
