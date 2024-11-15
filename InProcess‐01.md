@@ -1,3 +1,251 @@
+
+## ID07
+```python
+import pytest
+from unittest.mock import Mock, patch, MagicMock, call
+from pathlib import Path
+import platform
+import redis
+from redis.exceptions import ConnectionError, RedisError
+from typing import Dict, Any
+
+from lib.redis_interface import RedisInterface, config
+
+class MockRedis:
+    """Mock Redis class for testing"""
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.data = {}
+        self.hash_data = {}
+        
+    def ping(self):
+        return True
+        
+    def pipeline(self):
+        return MockRedisPipeline(self)
+        
+    def hset(self, hash_name: str, key: str, value: Any) -> None:
+        if hash_name not in self.hash_data:
+            self.hash_data[hash_name] = {}
+        self.hash_data[hash_name][key] = value
+        
+    def hmset(self, hash_name: str, mapping: Dict[str, Any]) -> None:
+        if hash_name not in self.hash_data:
+            self.hash_data[hash_name] = {}
+        self.hash_data[hash_name].update(mapping)
+        
+    def hget(self, hash_name: str, key: str) -> Any:
+        return self.hash_data.get(hash_name, {}).get(key)
+        
+    def set(self, key: str, value: Any) -> None:
+        self.data[key] = value
+        
+    def get(self, key: str) -> Any:
+        return self.data.get(key)
+
+
+class MockRedisPipeline:
+    """Mock Redis Pipeline for testing atomic operations"""
+    def __init__(self, redis_instance):
+        self.redis = redis_instance
+        self.commands = []
+        
+    def __enter__(self):
+        return self
+        
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        pass
+        
+    def multi(self):
+        pass
+        
+    def hmset(self, hash_name: str, mapping: Dict[str, Any]) -> None:
+        self.commands.append(('hmset', hash_name, mapping))
+        
+    def execute(self):
+        for cmd, *args in self.commands:
+            if cmd == 'hmset':
+                self.redis.hmset(*args)
+        self.commands = []
+
+
+@pytest.fixture
+def mock_config():
+    """Fixture for mocked configuration"""
+    config_mock = MagicMock()
+    config_mock.this_host_name = "node1.dev"
+    config_mock.this_host = {
+        'redis_server': 'node1.dev',
+        'server-cluster': ['node1.dev', 'node1.qa', 'node1.uat']
+    }
+    config_mock.this_host_lane = "dev"
+    config_mock.get_simple_cred.return_value = "mock_password"
+    config_mock.get.return_value = 8099
+    config_mock.ini_file_location = "/path/to/mock.ini"
+    return config_mock
+
+
+@pytest.fixture
+def mock_redis():
+    """Fixture for mocked Redis instance"""
+    return MockRedis()
+
+
+@pytest.fixture
+def redis_interface(mock_config):
+    """Fixture for RedisInterface with mocked dependencies"""
+    with patch('lib.redis_interface.config', mock_config), \
+         patch('lib.redis_interface.NovaLogger'), \
+         patch('lib.redis_interface.FeatureFlagManager'), \
+         patch('lib.redis_interface.EncryptionUtil'), \
+         patch('platform.system', return_value='Linux'), \
+         patch('redis.Redis', side_effect=MockRedis):
+        interface = RedisInterface()
+        yield interface
+
+
+class TestRedisInterface:
+    """Test suite for RedisInterface class"""
+    
+    def test_initialization(self, redis_interface, mock_config):
+        """Test proper initialization of RedisInterface"""
+        assert redis_interface.host_name == "node1.dev"
+        assert redis_interface.lane == "dev"
+        assert redis_interface.hash_name == "dev-config"
+        assert redis_interface.other_hosts == ['node1.qa', 'node1.uat']
+
+    @pytest.mark.parametrize("platform_name,socket_exists,expected_kwargs", [
+        ('Linux', True, {'unix_socket_path': '/dev/shm/DICW/redis.sock'}),
+        ('Linux', False, {'host': 'node1.dev', 'port': 8099}),
+        ('Windows', True, {'host': 'node1.dev', 'port': 8099}),
+        ('Windows', False, {'host': 'node1.dev', 'port': 8099}),
+    ])
+    def test_connection_methods(self, platform_name, socket_exists, expected_kwargs, mock_config):
+        """Test connection method selection based on platform and socket availability"""
+        with patch('platform.system', return_value=platform_name), \
+             patch('pathlib.Path.exists', return_value=socket_exists), \
+             patch('redis.Redis', side_effect=MockRedis) as mock_redis_class, \
+             patch('lib.redis_interface.config', mock_config), \
+             patch('lib.redis_interface.NovaLogger'), \
+             patch('lib.redis_interface.FeatureFlagManager'), \
+             patch('lib.redis_interface.EncryptionUtil'):
+            
+            interface = RedisInterface()
+            mock_redis_class.assert_called_once()
+            actual_kwargs = mock_redis_class.call_args[1]
+            
+            # Check that expected connection parameters were used
+            for key, value in expected_kwargs.items():
+                assert actual_kwargs[key] == value
+
+    def test_config_operations(self, redis_interface):
+        """Test configuration hash operations"""
+        # Test setting config variables
+        redis_interface.set_config_var('test_key', 'test_value')
+        assert redis_interface.get_config_var('test_key') == 'test_value'
+        
+        # Test updating multiple variables
+        var_dict = {'key1': 'value1', 'key2': 'value2'}
+        redis_interface.update_var_dict(var_dict)
+        assert redis_interface.get_config_var('key1') == 'value1'
+        assert redis_interface.get_config_var('key2') == 'value2'
+
+    def test_general_operations(self, redis_interface):
+        """Test general Redis operations"""
+        redis_interface.set_var('general_key', 'general_value')
+        assert redis_interface.get_var('general_key') == 'general_value'
+
+    @patch('pathlib.Path.exists')
+    def test_load_from_file(self, mock_exists, redis_interface):
+        """Test loading variables from INI file"""
+        mock_exists.return_value = True
+        
+        with patch('lib.redis_interface.VarialData') as mock_varial:
+            mock_varial.return_value.get_var_dict.return_value = {
+                'file_key1': 'file_value1',
+                'file_key2': 'file_value2'
+            }
+            
+            redis_interface.load_var_dict_from_file('/mock/path.ini')
+            assert redis_interface.get_config_var('file_key1') == 'file_value1'
+            assert redis_interface.get_config_var('file_key2') == 'file_value2'
+
+    def test_connection_error_handling(self, mock_config):
+        """Test handling of Redis connection errors"""
+        with patch('lib.redis_interface.config', mock_config), \
+             patch('lib.redis_interface.NovaLogger') as mock_logger, \
+             patch('redis.Redis', side_effect=ConnectionError("Mock connection error")), \
+             pytest.raises(ConnectionError):
+            
+            interface = RedisInterface()
+            mock_logger.return_value.error.assert_called()
+
+    def test_failover_behavior(self, mock_config):
+        """Test Redis failover behavior"""
+        connection_attempts = []
+        
+        def mock_redis_init(**kwargs):
+            connection_attempts.append(kwargs)
+            if len(connection_attempts) < 2:
+                raise ConnectionError("Mock connection error")
+            return MockRedis(**kwargs)
+        
+        with patch('lib.redis_interface.config', mock_config), \
+             patch('lib.redis_interface.NovaLogger'), \
+             patch('redis.Redis', side_effect=mock_redis_init), \
+             patch('pathlib.Path.exists', return_value=False):
+            
+            interface = RedisInterface()
+            # Verify that multiple connection attempts were made
+            assert len(connection_attempts) == 2
+
+    @patch('redis.Redis.ping', side_effect=RedisError("Mock Redis error"))
+    def test_has_redis_interface_error(self, mock_ping, redis_interface):
+        """Test Redis interface status check with error"""
+        redis_interface.has_redis_interface()
+        assert len(mock_ping.mock_calls) == 1
+
+
+class TestRedisInterfaceIntegration:
+    """Integration-style tests for RedisInterface"""
+    
+    @pytest.fixture
+    def setup_redis_with_data(self, redis_interface):
+        """Fixture to setup Redis with test data"""
+        test_data = {
+            'key1': 'value1',
+            'key2': 'value2',
+            'key3': {'nested': 'value'}
+        }
+        for k, v in test_data.items():
+            redis_interface.set_config_var(k, v)
+        return redis_interface, test_data
+
+    def test_atomic_updates(self, setup_redis_with_data):
+        """Test atomic updates using pipeline"""
+        interface, initial_data = setup_redis_with_data
+        
+        update_data = {
+            'key1': 'new_value1',
+            'key4': 'value4'
+        }
+        
+        interface.update_var_dict(update_data)
+        
+        # Verify updates
+        assert interface.get_config_var('key1') == 'new_value1'
+        assert interface.get_config_var('key4') == 'value4'
+        assert interface.get_config_var('key2') == 'value2'  # Unchanged
+
+    def test_config_hash_isolation(self, redis_interface):
+        """Test that different config hashes are properly isolated"""
+        redis_interface.set_config_var('shared_key', 'config_value')
+        redis_interface.set_var('shared_key', 'general_value')
+        
+        assert redis_interface.get_config_var('shared_key') == 'config_value'
+        assert redis_interface.get_var('shared_key') == 'general_value'
+```
+
 ## ID06
 ```python
 def process_email_block(text: str, exclude_emails: List[str]) -> str:
