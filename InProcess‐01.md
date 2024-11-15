@@ -2,241 +2,73 @@
 ## ID07
 ```python
 import pytest
-from unittest.mock import Mock, patch, MagicMock, call
-from pathlib import Path
-import platform
+from unittest.mock import Mock, patch, MagicMock
 import redis
-from redis.exceptions import ConnectionError, RedisError
-from typing import Dict, Any
-import sys
 
-# Create a mock module for bootstrap_config
-class MockBootstrapConfig:
-    def __init__(self):
-        self.this_host_name = "node1.dev"
-        self.this_host = {
-            'redis_server': 'node1.dev',
-            'server-cluster': ['node1.dev', 'node1.qa', 'node1.uat']
-        }
-        self.this_host_lane = "dev"
-        self.ini_file_location = "/path/to/mock.ini"
-
-    def get_simple_cred(self, cred_name):
-        return "mock_password"
-
-    def get(self, key, default=None):
-        if key == 'redis_port':
-            return 8099
-        return default
-
-# Create and install mock modules
-mock_bootstrap_config = MockBootstrapConfig()
-mock_modules = {
-    'lib.bootstrap_config': MagicMock(),
-    'lib.nova_logger': MagicMock(),
-    'lib.encryption_utils': MagicMock(),
-    'lib.util': MagicMock(),
-    'lib.varial_utils': MagicMock(),
-}
-
-# Install mocks into sys.modules
-for mod_name, mock_mod in mock_modules.items():
-    sys.modules[mod_name] = mock_mod
-
-# Set up the bootstrap config mock
-sys.modules['lib.bootstrap_config'].BootstrapConfig = MagicMock(return_value=mock_bootstrap_config)
-
-# Now import the RedisInterface
-from lib.redis_interface import RedisInterface
-
-
-class MockRedis:
-    """Mock Redis class for testing"""
-    def __init__(self, **kwargs):
-        self.kwargs = kwargs
-        self.data = {}
-        self.hash_data = {}
-        
-    def ping(self):
-        return True
-        
-    def pipeline(self):
-        return MockRedisPipeline(self)
-        
-    def hset(self, hash_name: str, key: str, value: Any) -> None:
-        if hash_name not in self.hash_data:
-            self.hash_data[hash_name] = {}
-        if isinstance(key, dict):
-            self.hash_data[hash_name].update(key)
-        else:
-            self.hash_data[hash_name][key] = value
-        
-    def hmset(self, hash_name: str, mapping: Dict[str, Any]) -> None:
-        if hash_name not in self.hash_data:
-            self.hash_data[hash_name] = {}
-        self.hash_data[hash_name].update(mapping)
-        
-    def hget(self, hash_name: str, key: str) -> Any:
-        return self.hash_data.get(hash_name, {}).get(key)
-        
-    def set(self, key: str, value: Any) -> None:
-        self.data[key] = value
-        
-    def get(self, key: str) -> Any:
-        return self.data.get(key)
-
-
-class MockRedisPipeline:
-    """Mock Redis Pipeline for testing atomic operations"""
-    def __init__(self, redis_instance):
-        self.redis = redis_instance
-        self.commands = []
-        
-    def __enter__(self):
-        return self
-        
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        pass
-        
-    def multi(self):
-        pass
-        
-    def hmset(self, hash_name: str, mapping: Dict[str, Any]) -> None:
-        self.commands.append(('hmset', hash_name, mapping))
-        
-    def execute(self):
-        for cmd, *args in self.commands:
-            if cmd == 'hmset':
-                self.redis.hmset(*args)
-        self.commands = []
-
-
-@pytest.fixture(autouse=True)
-def setup_mocks():
-    """Set up all mocks for each test"""
-    with patch('redis.Redis', side_effect=MockRedis), \
-         patch('platform.system', return_value='Linux'), \
-         patch('pathlib.Path.exists', return_value=True):
-        yield
+# Import the class to test
+from lib.redis_interface import RedisInterface, Tier
 
 
 @pytest.fixture
-def redis_interface():
-    """Create a RedisInterface instance with mocked dependencies"""
-    return RedisInterface()
+def mock_bootstrap_config():
+    """Fixture providing mocked config"""
+    mock_config = MagicMock()
+    mock_config.this_host_name = "node1.dev"
+    mock_config.this_host_lane = "dev"
+    mock_config.this_host = {
+        'redis_server': 'node1.dev',
+        'server-cluster': ['node1.dev', 'node1.qa', 'node1.uat']
+    }
+    return mock_config
+
+
+@pytest.fixture
+def mock_redis():
+    """Fixture providing mocked Redis client"""
+    mock_redis = MagicMock(spec=redis.Redis)
+    # Add basic Redis method mocks as needed
+    mock_redis.ping.return_value = True
+    return mock_redis
+
+
+class TestTier:
+    """Test suite for Tier enumeration"""
+    
+    def test_tier_cluster_property(self):
+        """Test the cluster property for different tiers"""
+        assert Tier.DEV.cluster == "lle"
+        assert Tier.QA.cluster == "lle"
+        assert Tier.UAT.cluster == "lle"
+        assert Tier.PROD.cluster == "prod"
+        assert Tier.CONT.cluster == "prod"
+    
+    def test_tier_config_hash_name(self):
+        """Test the config_hash_name property"""
+        assert Tier.DEV.config_hash_name == "dev-config"
+        assert Tier.PROD.config_hash_name == "prod-config"
+    
+    def test_tier_from_hostname(self):
+        """Test tier detection from hostname"""
+        assert Tier.from_hostname("myapp.dev.example.com") == Tier.DEV
+        assert Tier.from_hostname("server.prod.domain") == Tier.PROD
+        
+        with pytest.raises(ValueError):
+            Tier.from_hostname("invalid.hostname")
 
 
 class TestRedisInterface:
-    """Test suite for RedisInterface class"""
+    """Test suite for RedisInterface basic functionality"""
     
-    def test_initialization(self, redis_interface):
-        """Test proper initialization of RedisInterface"""
-        print(f"Debug - host_name: {redis_interface.host_name}")
-        print(f"Debug - this_host: {redis_interface.this_host}")
-        print(f"Debug - lane: {redis_interface.lane}")
-        
-        assert redis_interface.host_name == "node1.dev", \
-            f"Expected host_name 'node1.dev', got '{redis_interface.host_name}'"
-        assert redis_interface.lane == "dev", \
-            f"Expected lane 'dev', got '{redis_interface.lane}'"
-        assert redis_interface.hash_name == "dev-config", \
-            f"Expected hash_name 'dev-config', got '{redis_interface.hash_name}'"
-        assert redis_interface.other_hosts == ['node1.qa', 'node1.uat'], \
-            f"Expected other_hosts ['node1.qa', 'node1.uat'], got '{redis_interface.other_hosts}'"
-
-    @pytest.mark.parametrize("platform_name,socket_exists,expected_kwargs", [
-        ('Linux', True, {'unix_socket_path': '/dev/shm/CIDW/redis.sock', 'password': 'mock_password', 'decode_responses': True}),
-        ('Linux', False, {'host': 'node1.dev', 'port': 8099, 'password': 'mock_password', 'decode_responses': True}),
-        ('Windows', True, {'host': 'node1.dev', 'port': 8099, 'password': 'mock_password', 'decode_responses': True}),
-        ('Windows', False, {'host': 'node1.dev', 'port': 8099, 'password': 'mock_password', 'decode_responses': True}),
-    ])
-    def test_connection_methods(self, platform_name, socket_exists, expected_kwargs):
-        """Test connection method selection based on platform and socket availability"""
-        with patch('platform.system', return_value=platform_name), \
-             patch('pathlib.Path.exists', return_value=socket_exists), \
-             patch('redis.Redis', side_effect=MockRedis) as mock_redis_class:
-            
+    def test_initialization(self, mock_bootstrap_config):
+        """Test basic initialization of RedisInterface"""
+        with patch('lib.redis_interface.config', mock_bootstrap_config):
             interface = RedisInterface()
-            mock_redis_class.assert_called_once()
-            actual_kwargs = mock_redis_class.call_args[1]
-            
-            for key, value in expected_kwargs.items():
-                assert actual_kwargs[key] == value, \
-                    f"Mismatch in {key}: expected {value}, got {actual_kwargs.get(key)}"
-
-    def test_config_operations(self, redis_interface):
-        """Test configuration hash operations"""
-        test_data = {'test_key': 'test_value'}
-        redis_interface.set_config_var('test_key', 'test_value')
-        assert redis_interface.get_config_var('test_key') == 'test_value'
-
-    def test_redis_operations(self, redis_interface):
-        """Test Redis operations outside of config hash"""
-        redis_interface.set_var('test_key', 'test_value')
-        assert redis_interface.get_var('test_key') == 'test_value'
-
-    def test_error_handling(self):
-        """Test error handling in Redis operations"""
-        with patch('redis.Redis', side_effect=ConnectionError("Test connection error")), \
-             pytest.raises(ConnectionError) as exc_info:
-            RedisInterface()
-            assert "Test connection error" in str(exc_info.value)
+            assert interface.host_name == "node1.dev"
+            assert interface.lane == "dev"
+            assert interface.hash_name == "dev-config"
+            assert interface.other_hosts == ['node1.qa', 'node1.uat']
 
 
-@pytest.fixture(autouse=True)
-def cleanup_mocks():
-    """Clean up mock modules after tests"""
-    yield
-    for mod_name in mock_modules:
-        if mod_name in sys.modules:
-            del sys.modules[mod_name]
-```
-
-## ID06
-```python
-def process_email_block(text: str, exclude_emails: List[str]) -> str:
-    """
-    Processes a block of text to remove specified email addresses from
-    the EmailTO and EmailCC lines, regardless of capitalization.
-
-    Args:
-        text (str): The block of text containing EmailTO and EmailCC lines.
-        exclude_emails (List[str]): List of email addresses to be removed.
-
-    Returns:
-        str: The modified text with specified email addresses removed from EmailTO and EmailCC.
-    """
-    # Convert exclude_emails list to lowercase for case-insensitive matching
-    exclude_emails_lower = {email.lower() for email in exclude_emails}
-
-    # Regex to match EmailTO and EmailCC lines, ignoring case
-    email_to_pattern = re.compile(r'(--emailto:)([^\n]+)', re.IGNORECASE)
-    email_cc_pattern = re.compile(r'(--emailcc:)([^\n]+)', re.IGNORECASE)
-
-    # Function to process and clean up email lists
-    def filter_emails(line: str, exclude_emails: List[str]) -> str:
-        # Split and strip individual emails, convert to lowercase for case-insensitive comparison
-        emails = [email.strip() for email in line.split(',')]
-        # Remove any emails that match the exclusion list (case-insensitive)
-        filtered_emails = [email for email in emails if email.lower() not in exclude_emails_lower]
-        # Join remaining emails with commas
-        return ','.join(filtered_emails)
-
-    # Process EmailTO line if it exists
-    email_to_match = email_to_pattern.search(text)
-    if email_to_match:
-        email_to_filtered = filter_emails(email_to_match.group(2), exclude_emails)
-        # Replace the EmailTO line in the text
-        text = email_to_pattern.sub(f"{email_to_match.group(1)}{email_to_filtered}", text)
-
-    # Process EmailCC line if it exists
-    email_cc_match = email_cc_pattern.search(text)
-    if email_cc_match:
-        email_cc_filtered = filter_emails(email_cc_match.group(2), exclude_emails)
-        # Replace the EmailCC line in the text
-        text = email_cc_pattern.sub(f"{email_cc_match.group(1)}{email_cc_filtered}", text)
-
-    return text
 ```
 
 
