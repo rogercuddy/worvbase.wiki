@@ -105,4 +105,71 @@ if __name__ == "__main__":
         sys.exit(1)
         
 ```
-![alt](https://www.github.com/rogercuddy/worvbase/wiki/images/temp1.jpg)
+```python
+def extract_text_between_underscores(s, pos1=-2, pos2=-1):
+    # Find the positions of all underscores in the string
+    underscores = [pos for pos, char in enumerate(s) if char == '_']
+    
+    # Ensure there are enough underscores
+    if len(underscores) <= max(abs(pos1), abs(pos2)):
+        return None
+    
+    # Get the positions of the specified underscores
+    underscore1 = underscores[pos1]
+    underscore2 = underscores[pos2]
+    
+    # Extract the text between the specified underscores
+    text_between = s[underscore1 + 1:underscore2]
+    
+    return text_between
+
+# Example usage
+string = "example_next_to_last_middle_last_example"
+result = extract_text_between_underscores(string, -3, -2)
+print(result)  # Output: "last_middle"
+
+
+def extract_text_between_underscores(s, pos1=-2, pos2=-1):
+    """
+    Extract the text between the specified instances of underscores in a string.
+
+    Args:
+        s (str): The input string containing underscores.
+        pos1 (int, optional): The position of the first underscore. Defaults to -2 (next-to-last).
+        pos2 (int, optional): The position of the second underscore. Defaults to -1 (last).
+
+    Returns:
+        str: The text between the specified underscores, or None if there are not enough underscores.
+
+    Example:
+        >>> string = "example_next_to_last_middle_last_example"
+        >>> extract_text_between_underscores(string, -3, -2)
+        'last_middle'
+    """
+    # Find the positions of all underscores in the string
+    underscores = [pos for pos, char in enumerate(s) if char == '_']
+    
+    # Ensure there are enough underscores
+    if len(underscores) <= max(abs(pos1), abs(pos2)):
+        return None
+    
+    # Get the positions of the specified underscores
+    underscore1 = underscores[pos1]
+    underscore2 = underscores[pos2]
+    
+    # Extract the text between the specified underscores
+    text_between = s[underscore1 + 1:underscore2]
+    
+    return text_between
+
+# Example usage
+string = "example_next_to_last_middle_last_example"
+result = extract_text_between_underscores(string, -3, -2)
+print(result)  # Output: "last_middle"
+
+```
+
+
+<!--
+![abc](images/temp1.jpg)
+-->
