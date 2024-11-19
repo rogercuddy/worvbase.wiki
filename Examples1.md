@@ -172,6 +172,6 @@ print(result)  # Output: "last_middle"
 
 <!--
 
-![abc](images/temp1.jpg)
+
 
 -->
