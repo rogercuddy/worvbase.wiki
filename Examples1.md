@@ -4,6 +4,7 @@
 [Redis Test Example](#redis-test-examples)  
 [Another Example](#another-example)  
 [Long Strings Inclusion](#long-strings-inclusion)
+[Another Example Test](#another-example-test)
 
 ## CompDcompFile
 ```python
@@ -593,5 +594,141 @@ And here's a line with "quoted text" that needs to be escaped properly.'''
     print('    "    This line has leading whitespace that should be preserved."')
     print('    "And here\'s a line with \\"quoted text\\" that needs to be escaped properly."')
     print(")")
+
+```
+## Another Example Test
+```python
+import pytest
+import fakeredis
+from lib.redis_interface import RedisInterface
+from lib.bootstrap_config import BootstrapConfig
+from lib.varini_utils import VariniData
+
+
+# Fixture to provide a fake Redis client
+@pytest.fixture
+def fake_redis():
+    return fakeredis.FakeStrictRedis()
+
+
+# Fixture to provide a RedisInterface instance with a fake Redis client
+@pytest.fixture
+def redis_interface(fake_redis):
+    # Mock the BootstrapConfig to return a fake host
+    config = BootstrapConfig()
+    config.this_host_name = 'test_host'
+    config.this_host = {'redis_server': 'test_host', 'aliases': ['test_host']}
+    config.this_host_lane = 'dev'
+    config.get_cluster_hosts = lambda cluster, filter_node: ['test_host']
+    config.get_simple_cred = lambda cred_name: 'test_password'
+
+    # Mock the RedisInterface to use the fake Redis client
+    redis_interface = RedisInterface()
+    redis_interface.redis = fake_redis
+    redis_interface.redis_host = 'test_host'
+    redis_interface.hash_name = 'dev-config'
+    return redis_interface
+
+
+# Test class for RedisInterface
+class TestRedisInterface:
+
+    def test_update_var_dict(self, redis_interface):
+        var_dict = {'key1': 'value1', 'key2': 'value2'}
+        redis_interface.update_var_dict(var_dict)
+        assert redis_interface.redis.hgetall('dev-config') == var_dict
+
+    def test_load_var_dict_from_file(self, redis_interface, mocker):
+        # Mock the VariniData to return a fake dictionary
+        mocker.patch('lib.varini_utils.VariniData.get_lane_dict', return_value={'key1': 'value1', 'key2': 'value2'})
+        redis_interface.load_var_dict_from_file()
+        assert redis_interface.redis.hgetall('dev-config') == {'key1': 'value1', 'key2': 'value2'}
+
+    def test_get_var_dict(self, redis_interface):
+        var_dict = {'key1': 'value1', 'key2': 'value2'}
+        redis_interface.redis.hset('dev-config', mapping=var_dict)
+        assert redis_interface.get_var_dict() == var_dict
+
+    def test_set_config_var(self, redis_interface):
+        redis_interface.set_config_var('key1', 'value1')
+        assert redis_interface.redis.hget('dev-config', 'key1') == b'value1'
+
+    def test_get_config_var(self, redis_interface):
+        redis_interface.redis.hset('dev-config', 'key1', 'value1')
+        assert redis_interface.get_config_var('key1') == b'value1'
+
+    def test_set_var(self, redis_interface):
+        redis_interface.set_var('key1', 'value1')
+        assert redis_interface.redis.get('key1') == b'value1'
+
+    def test_get_var(self, redis_interface):
+        redis_interface.redis.set('key1', 'value1')
+        assert redis_interface.get_var('key1') == b'value1'
+
+    def test_log_debug_info(self, redis_interface, caplog):
+        redis_interface.log_debug_info()
+        assert 'Redis Interface on test_host' in caplog.text
+        assert 'Running for lane: dev' in caplog.text
+        assert 'Redis host: test_host' in caplog.text
+        assert 'Ping was successful' in caplog.text
+        assert 'Other Hosts in cluster: []' in caplog.text
+
+
+# Parameterized test for different lanes
+@pytest.mark.parametrize("lane, hash_name", [
+    ("dev", "dev-config"),
+    ("ga", "ga-config"),
+    ("uat", "uat-config"),
+    ("prod", "prod-config")
+])
+def test_lane_hash_name(lane, hash_name, fake_redis):
+    # Mock the BootstrapConfig to return the specified lane
+    config = BootstrapConfig()
+    config.this_host_lane = lane
+
+    # Mock the RedisInterface to use the fake Redis client
+    redis_interface = RedisInterface()
+    redis_interface.redis = fake_redis
+    redis_interface.lane = lane
+    redis_interface.hash_name = hash_name
+
+    assert redis_interface.hash_name == hash_name
+
+
+# Test class for RedisInterface with different lanes
+class TestRedisInterfaceWithLanes:
+
+    @pytest.mark.parametrize("lane", ["dev", "ga", "uat", "prod"])
+    def test_update_var_dict_with_lanes(self, lane, fake_redis):
+        # Mock the BootstrapConfig to return the specified lane
+        config = BootstrapConfig()
+        config.this_host_lane = lane
+
+        # Mock the RedisInterface to use the fake Redis client
+        redis_interface = RedisInterface()
+        redis_interface.redis = fake_redis
+        redis_interface.lane = lane
+        redis_interface.hash_name = f"{lane}-config"
+
+        var_dict = {'key1': 'value1', 'key2': 'value2'}
+        redis_interface.update_var_dict(var_dict)
+        assert redis_interface.redis.hgetall(f"{lane}-config") == var_dict
+
+    @pytest.mark.parametrize("lane", ["dev", "ga", "uat", "prod"])
+    def test_load_var_dict_from_file_with_lanes(self, lane, fake_redis, mocker):
+        # Mock the BootstrapConfig to return the specified lane
+        config = BootstrapConfig()
+        config.this_host_lane = lane
+
+        # Mock the RedisInterface to use the fake Redis client
+        redis_interface = RedisInterface()
+        redis_interface.redis = fake_redis
+        redis_interface.lane = lane
+        redis_interface.hash_name = f"{lane}-config"
+
+        # Mock the VariniData to return a fake dictionary
+        mocker.patch('lib.varini_utils.VariniData.get_lane_dict', return_value={'key1': 'value1', 'key2': 'value2'})
+        redis_interface.load_var_dict_from_file()
+        assert redis_interface.redis.hgetall(f"{lane}-config") == {'key1': 'value1', 'key2': 'value2'}
 
 ```
