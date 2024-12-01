@@ -732,3 +732,202 @@ class TestRedisInterfaceWithLanes:
         assert redis_interface.redis.hgetall(f"{lane}-config") == {'key1': 'value1', 'key2': 'value2'}
 
 ```
+
+## Dict Transform
+```python
+# test_transform_module.py
+
+import pytest
+from transform_module import transform_bytes_to_strings
+
+def test_no_bytes():
+    """
+    Test that a dictionary with no bytes keys or values remains unchanged.
+    """
+    input_dict = {'key1': 'value1', 'key2': 'value2'}
+    expected = {'key1': 'value1', 'key2': 'value2'}
+    assert transform_bytes_to_strings(input_dict) == expected
+
+def test_all_bytes():
+    """
+    Test that a dictionary with all keys and values as bytes are correctly decoded.
+    """
+    input_dict = {b'key1': b'value1', b'key2': b'value2'}
+    expected = {'key1': 'value1', 'key2': 'value2'}
+    assert transform_bytes_to_strings(input_dict) == expected
+
+def test_mixed_keys():
+    """
+    Test that only byte-type keys are decoded.
+    """
+    input_dict = {b'key1': 'value1', 'key2': 'value2', b'key3': 'value3'}
+    expected = {'key1': 'value1', 'key2': 'value2', 'key3': 'value3'}
+    assert transform_bytes_to_strings(input_dict) == expected
+
+def test_mixed_values():
+    """
+    Test that only byte-type values are decoded.
+    """
+    input_dict = {'key1': b'value1', 'key2': 'value2', 'key3': b'value3'}
+    expected = {'key1': 'value1', 'key2': 'value2', 'key3': 'value3'}
+    assert transform_bytes_to_strings(input_dict) == expected
+
+def test_all_mixed():
+    """
+    Test that a dictionary with a mix of byte and non-byte keys and values are correctly decoded.
+    """
+    input_dict = {b'key1': b'value1', 'key2': b'value2', b'key3': 'value3', 'key4': 'value4'}
+    expected = {'key1': 'value1', 'key2': 'value2', 'key3': 'value3', 'key4': 'value4'}
+    assert transform_bytes_to_strings(input_dict) == expected
+
+def test_empty_dict():
+    """
+    Test that an empty dictionary returns an empty dictionary.
+    """
+    input_dict = {}
+    expected = {}
+    assert transform_bytes_to_strings(input_dict) == expected
+
+def test_non_utf8_bytes():
+    """
+    Test that a dictionary with bytes that cannot be decoded using UTF-8 raises a ValueError.
+    """
+    # Bytes that are invalid in UTF-8
+    invalid_bytes = b'\xff\xfe\xfd'
+    input_dict = {b'key1': invalid_bytes}
+    
+    with pytest.raises(ValueError) as exc_info:
+        transform_bytes_to_strings(input_dict)
+    
+    assert "Unable to decode value for key key1" in str(exc_info.value)
+
+def test_key_non_utf8_bytes():
+    """
+    Test that a dictionary with a key that cannot be decoded using UTF-8 raises a ValueError.
+    """
+    invalid_key = b'\xff\xfe\xfd'
+    input_dict = {invalid_key: 'value1'}
+    
+    with pytest.raises(ValueError) as exc_info:
+        transform_bytes_to_strings(input_dict)
+    
+    assert "Unable to decode key" in str(exc_info.value)
+
+def test_nested_dictionary():
+    """
+    Test that the function does not transform nested dictionaries.
+    Only top-level keys and values are transformed.
+    """
+    input_dict = {
+        b'key1': {
+            b'nested_key1': b'nested_value1'
+        },
+        'key2': b'value2'
+    }
+    expected = {
+        'key1': {
+            b'nested_key1': b'nested_value1'
+        },
+        'key2': 'value2'
+    }
+    assert transform_bytes_to_strings(input_dict) == expected
+
+def test_non_dict_input():
+    """
+    Test that passing a non-dictionary input raises a TypeError.
+    """
+    with pytest.raises(TypeError):
+        transform_bytes_to_strings(['not', 'a', 'dict'])
+
+@pytest.mark.parametrize("input_dict,expected", [
+    # No bytes
+    (
+        {'a': '1', 'b': '2'},
+        {'a': '1', 'b': '2'}
+    ),
+    # All bytes
+    (
+        {b'a': b'1', b'b': b'2'},
+        {'a': '1', 'b': '2'}
+    ),
+    # Mixed bytes and strings
+    (
+        {b'a': '1', 'b': b'2', 'c': '3'},
+        {'a': '1', 'b': '2', 'c': '3'}
+    ),
+    # Empty dict
+    (
+        {},
+        {}
+    ),
+])
+def test_parametrized(input_dict, expected):
+    """
+    Parametrized test for multiple input scenarios.
+    """
+    assert transform_bytes_to_strings(input_dict) == expected
+
+```
+
+```python
+# transform_module.py
+
+from typing import Any, Dict
+
+def transform_bytes_to_strings(data: Dict[Any, Any]) -> Dict[Any, Any]:
+    """
+    Transforms any keys or values in the input dictionary that are bytes into strings.
+
+    Args:
+        data (Dict[Any, Any]): The input dictionary which may contain keys or values of type `bytes`.
+
+    Returns:
+        Dict[Any, Any]: A new dictionary with all keys and values converted from bytes to strings.
+
+    Raises:
+        ValueError: If a key or value cannot be decoded from bytes to a string using UTF-8 encoding.
+    """
+    def decode_bytes(obj: Any) -> Any:
+        """
+        Decodes a bytes object to a string using UTF-8 encoding.
+        If the object is not bytes, it is returned unchanged.
+
+        Args:
+            obj (Any): The object to decode if it is of type `bytes`.
+
+        Returns:
+            Any: The decoded string if `obj` was bytes, otherwise the original object.
+
+        Raises:
+            UnicodeDecodeError: If the bytes object cannot be decoded using UTF-8.
+        """
+        if isinstance(obj, bytes):
+            return obj.decode('utf-8')
+        return obj
+
+    transformed_dict = {}
+    for key, value in data.items():
+        # Decode the key if it is of type bytes
+        if isinstance(key, bytes):
+            try:
+                decoded_key = decode_bytes(key)
+            except UnicodeDecodeError as e:
+                raise ValueError(f"Unable to decode key {key}: {e}") from e
+        else:
+            decoded_key = key
+
+        # Decode the value if it is of type bytes
+        if isinstance(value, bytes):
+            try:
+                decoded_value = decode_bytes(value)
+            except UnicodeDecodeError as e:
+                raise ValueError(f"Unable to decode value for key {decoded_key}: {e}") from e
+        else:
+            decoded_value = value
+
+        # Assign the decoded key and value to the new dictionary
+        transformed_dict[decoded_key] = decoded_value
+
+    return transformed_dict
+
+```
