@@ -1,12 +1,13 @@
 [Comp Dcomp File](#compdcompfile)  
 [CompDcomp](#compdcomp-)  
-[Wrap Long Strings](#wraplongstrings) 
+[Wrap Long Strings](#wraplongstrings)  
 [Redis Test Example](#redis-test-examples)  
 [Another Example](#another-example)  
-[Long Strings Inclusion](#long-strings-inclusion)
+[Long Strings Inclusion](#long-strings-inclusion)  
 [Another Example Test](#another-example-test)  
-[Dict Transform](#dict-transform)  
 [App Example](#app-example)  
+[Example Function Docstring](#transform-bytes-to-strings)  
+[Transform Unit Tests](#transform-unit-tests)  
 
 ## CompDcompFile
 ```python
@@ -735,205 +736,6 @@ class TestRedisInterfaceWithLanes:
 
 ```
 
-## Dict Transform
-```python
-# test_transform_module.py
-
-import pytest
-from transform_module import transform_bytes_to_strings
-
-def test_no_bytes():
-    """
-    Test that a dictionary with no bytes keys or values remains unchanged.
-    """
-    input_dict = {'key1': 'value1', 'key2': 'value2'}
-    expected = {'key1': 'value1', 'key2': 'value2'}
-    assert transform_bytes_to_strings(input_dict) == expected
-
-def test_all_bytes():
-    """
-    Test that a dictionary with all keys and values as bytes are correctly decoded.
-    """
-    input_dict = {b'key1': b'value1', b'key2': b'value2'}
-    expected = {'key1': 'value1', 'key2': 'value2'}
-    assert transform_bytes_to_strings(input_dict) == expected
-
-def test_mixed_keys():
-    """
-    Test that only byte-type keys are decoded.
-    """
-    input_dict = {b'key1': 'value1', 'key2': 'value2', b'key3': 'value3'}
-    expected = {'key1': 'value1', 'key2': 'value2', 'key3': 'value3'}
-    assert transform_bytes_to_strings(input_dict) == expected
-
-def test_mixed_values():
-    """
-    Test that only byte-type values are decoded.
-    """
-    input_dict = {'key1': b'value1', 'key2': 'value2', 'key3': b'value3'}
-    expected = {'key1': 'value1', 'key2': 'value2', 'key3': 'value3'}
-    assert transform_bytes_to_strings(input_dict) == expected
-
-def test_all_mixed():
-    """
-    Test that a dictionary with a mix of byte and non-byte keys and values are correctly decoded.
-    """
-    input_dict = {b'key1': b'value1', 'key2': b'value2', b'key3': 'value3', 'key4': 'value4'}
-    expected = {'key1': 'value1', 'key2': 'value2', 'key3': 'value3', 'key4': 'value4'}
-    assert transform_bytes_to_strings(input_dict) == expected
-
-def test_empty_dict():
-    """
-    Test that an empty dictionary returns an empty dictionary.
-    """
-    input_dict = {}
-    expected = {}
-    assert transform_bytes_to_strings(input_dict) == expected
-
-def test_non_utf8_bytes():
-    """
-    Test that a dictionary with bytes that cannot be decoded using UTF-8 raises a ValueError.
-    """
-    # Bytes that are invalid in UTF-8
-    invalid_bytes = b'\xff\xfe\xfd'
-    input_dict = {b'key1': invalid_bytes}
-    
-    with pytest.raises(ValueError) as exc_info:
-        transform_bytes_to_strings(input_dict)
-    
-    assert "Unable to decode value for key key1" in str(exc_info.value)
-
-def test_key_non_utf8_bytes():
-    """
-    Test that a dictionary with a key that cannot be decoded using UTF-8 raises a ValueError.
-    """
-    invalid_key = b'\xff\xfe\xfd'
-    input_dict = {invalid_key: 'value1'}
-    
-    with pytest.raises(ValueError) as exc_info:
-        transform_bytes_to_strings(input_dict)
-    
-    assert "Unable to decode key" in str(exc_info.value)
-
-def test_nested_dictionary():
-    """
-    Test that the function does not transform nested dictionaries.
-    Only top-level keys and values are transformed.
-    """
-    input_dict = {
-        b'key1': {
-            b'nested_key1': b'nested_value1'
-        },
-        'key2': b'value2'
-    }
-    expected = {
-        'key1': {
-            b'nested_key1': b'nested_value1'
-        },
-        'key2': 'value2'
-    }
-    assert transform_bytes_to_strings(input_dict) == expected
-
-def test_non_dict_input():
-    """
-    Test that passing a non-dictionary input raises a TypeError.
-    """
-    with pytest.raises(TypeError):
-        transform_bytes_to_strings(['not', 'a', 'dict'])
-
-@pytest.mark.parametrize("input_dict,expected", [
-    # No bytes
-    (
-        {'a': '1', 'b': '2'},
-        {'a': '1', 'b': '2'}
-    ),
-    # All bytes
-    (
-        {b'a': b'1', b'b': b'2'},
-        {'a': '1', 'b': '2'}
-    ),
-    # Mixed bytes and strings
-    (
-        {b'a': '1', 'b': b'2', 'c': '3'},
-        {'a': '1', 'b': '2', 'c': '3'}
-    ),
-    # Empty dict
-    (
-        {},
-        {}
-    ),
-])
-def test_parametrized(input_dict, expected):
-    """
-    Parametrized test for multiple input scenarios.
-    """
-    assert transform_bytes_to_strings(input_dict) == expected
-
-```
-
-```python
-# transform_module.py
-
-from typing import Any, Dict
-
-def transform_bytes_to_strings(data: Dict[Any, Any]) -> Dict[Any, Any]:
-    """
-    Transforms any keys or values in the input dictionary that are bytes into strings.
-
-    Args:
-        data (Dict[Any, Any]): The input dictionary which may contain keys or values of type `bytes`.
-
-    Returns:
-        Dict[Any, Any]: A new dictionary with all keys and values converted from bytes to strings.
-
-    Raises:
-        ValueError: If a key or value cannot be decoded from bytes to a string using UTF-8 encoding.
-    """
-    def decode_bytes(obj: Any) -> Any:
-        """
-        Decodes a bytes object to a string using UTF-8 encoding.
-        If the object is not bytes, it is returned unchanged.
-
-        Args:
-            obj (Any): The object to decode if it is of type `bytes`.
-
-        Returns:
-            Any: The decoded string if `obj` was bytes, otherwise the original object.
-
-        Raises:
-            UnicodeDecodeError: If the bytes object cannot be decoded using UTF-8.
-        """
-        if isinstance(obj, bytes):
-            return obj.decode('utf-8')
-        return obj
-
-    transformed_dict = {}
-    for key, value in data.items():
-        # Decode the key if it is of type bytes
-        if isinstance(key, bytes):
-            try:
-                decoded_key = decode_bytes(key)
-            except UnicodeDecodeError as e:
-                raise ValueError(f"Unable to decode key {key}: {e}") from e
-        else:
-            decoded_key = key
-
-        # Decode the value if it is of type bytes
-        if isinstance(value, bytes):
-            try:
-                decoded_value = decode_bytes(value)
-            except UnicodeDecodeError as e:
-                raise ValueError(f"Unable to decode value for key {decoded_key}: {e}") from e
-        else:
-            decoded_value = value
-
-        # Assign the decoded key and value to the new dictionary
-        transformed_dict[decoded_key] = decoded_value
-
-    return transformed_dict
-
-```
-
 ## App Example
 ```html
 # templates/index.html
@@ -1605,5 +1407,222 @@ def delete_redis_key():
 
 if __name__ == '__main__':
     app.run(debug=True)
+
+```
+
+## Transform Bytes to Strings
+```python
+def transform_bytes_to_strings(obj, errors='strict'):
+    """
+    Recursively convert bytes to strings in various container types (dict, list, tuple, set).
+    
+    Args:
+        obj: Input object which could be a container (dict, list, tuple, set) or a single value
+        errors (str): How to handle decoding errors. Options: 'strict', 'ignore', 'replace'
+                     Default is 'strict' which raises UnicodeDecodeError
+    
+    Returns:
+        Same type as input with all bytes converted to strings
+        
+    Raises:
+        UnicodeDecodeError: If bytes cannot be decoded and errors='strict'
+    """
+    if isinstance(obj, bytes):
+        try:
+            return obj.decode(errors=errors)
+        except UnicodeDecodeError as e:
+            if errors == 'strict':
+                raise UnicodeDecodeError(
+                    f"Failed to decode bytes: {obj!r}. Error: {str(e)}"
+                )
+            return obj.decode(errors=errors)
+            
+    elif isinstance(obj, dict):
+        return {
+            transform_bytes_to_strings(key, errors): transform_bytes_to_strings(value, errors)
+            for key, value in obj.items()
+        }
+        
+    elif isinstance(obj, (list, tuple, set)):
+        transformed = [transform_bytes_to_strings(item, errors) for item in obj]
+        # Return same type as input
+        if isinstance(obj, tuple):
+            return tuple(transformed)
+        elif isinstance(obj, set):
+            return set(transformed)
+        return transformed
+        
+    return obj
+
+```
+
+## Transform Unit Tests
+```python
+import pytest
+from typing import Any, Dict, List, Set, Tuple
+from your_module import transform_bytes_to_strings  # adjust import as needed
+
+class TestTransformBytesStrings:
+    """
+    Test suite for transform_bytes_to_strings function.
+    
+    Tests cover:
+    - Different container types (dict, list, tuple, set)
+    - Nested structures
+    - Error handling
+    - Edge cases
+    - Type preservation
+    """
+    
+    @pytest.fixture
+    def sample_nested_dict(self) -> Dict:
+        """
+        Fixture providing a nested dictionary with bytes.
+        """
+        return {
+            b'key1': b'value1',
+            'normal': 42,
+            b'nested': {
+                b'inner': b'value2',
+                'num': 3.14
+            }
+        }
+    
+    @pytest.fixture
+    def sample_containers(self) -> Tuple[List, Tuple, Set]:
+        """
+        Fixture providing different container types with bytes.
+        """
+        test_list = [b'hello', 42, b'world']
+        test_tuple = (b'item1', 'normal', b'item2')
+        test_set = {b'set1', b'set2', 'normal'}
+        return test_list, test_tuple, test_set
+
+    def test_simple_bytes_conversion(self):
+        """Test conversion of a single bytes object."""
+        result = transform_bytes_to_strings(b'hello')
+        assert result == 'hello'
+
+    def test_dict_conversion(self, sample_nested_dict):
+        """Test conversion of a nested dictionary."""
+        result = transform_bytes_to_strings(sample_nested_dict)
+        assert result == {
+            'key1': 'value1',
+            'normal': 42,
+            'nested': {
+                'inner': 'value2',
+                'num': 3.14
+            }
+        }
+
+    @pytest.mark.parametrize("container_type,expected", [
+        ([b'hello', 42, b'world'], ['hello', 42, 'world']),
+        ((b'item1', 'normal', b'item2'), ('item1', 'normal', 'item2')),
+        ({b'set1', b'set2', 'normal'}, {'set1', 'set2', 'normal'})
+    ])
+    def test_container_types(self, container_type: Any, expected: Any):
+        """
+        Test conversion of different container types.
+        
+        Args:
+            container_type: Input container (list, tuple, or set)
+            expected: Expected output after conversion
+        """
+        result = transform_bytes_to_strings(container_type)
+        assert result == expected
+        # Verify type preservation
+        assert type(result) == type(expected)
+
+    def test_nested_containers(self):
+        """Test conversion of nested containers."""
+        nested_input = {
+            b'key': [b'item1', (b'item2', b'item3')],
+            b'set': {b'set1', b'set2'}
+        }
+        expected = {
+            'key': ['item1', ('item2', 'item3')],
+            'set': {'set1', 'set2'}
+        }
+        result = transform_bytes_to_strings(nested_input)
+        assert result == expected
+
+    def test_invalid_bytes_strict(self):
+        """Test handling of invalid bytes with strict error handling."""
+        invalid_input = [b'hello', b'\xff\xfe invalid']
+        with pytest.raises(UnicodeDecodeError):
+            transform_bytes_to_strings(invalid_input)
+
+    @pytest.mark.parametrize("error_mode,expected_behavior", [
+        ('ignore', ''),
+        ('replace', '\ufffd\ufffd')
+    ])
+    def test_invalid_bytes_handling(self, error_mode: str, expected_behavior: str):
+        """
+        Test different error handling modes for invalid bytes.
+        
+        Args:
+            error_mode: The error handling mode ('ignore' or 'replace')
+            expected_behavior: Expected string result after conversion
+        """
+        invalid_input = [b'\xff\xfe']
+        result = transform_bytes_to_strings(invalid_input, errors=error_mode)
+        assert result == [expected_behavior]
+
+    def test_non_container_non_bytes(self):
+        """Test handling of non-container, non-bytes input."""
+        inputs = [42, 3.14, "already string", None, True]
+        for input_val in inputs:
+            result = transform_bytes_to_strings(input_val)
+            assert result == input_val
+
+    def test_empty_containers(self):
+        """Test handling of empty containers."""
+        assert transform_bytes_to_strings({}) == {}
+        assert transform_bytes_to_strings([]) == []
+        assert transform_bytes_to_strings(()) == ()
+        assert transform_bytes_to_strings(set()) == set()
+
+```
+
+## Example Function Docstring
+```python
+def process_data(data, threshold=0.5, scale_factor=1.0):
+    """Process a dataset to filter and scale values.
+
+    This function filters the input data based on a threshold and scales 
+    the remaining values by a specified scale factor. It returns both the 
+    filtered data and the average of the scaled values.
+
+    Args:
+        data (list of float): The input dataset to process.
+        threshold (float, optional): The threshold for filtering values. 
+            Defaults to 0.5.
+        scale_factor (float, optional): The factor by which to scale the 
+            filtered values. Defaults to 1.0.
+
+    Returns:
+        tuple: A tuple containing:
+            - filtered_data (list of float): The values from the input data 
+              that are above the threshold.
+            - average_scaled (float): The average of the scaled values, or 
+              None if no values pass the threshold.
+    
+    Raises:
+        ValueError: If the input data is empty or not a list.
+    
+    Examples:
+        >>> data = [0.1, 0.6, 0.4, 0.8]
+        >>> process_data(data, threshold=0.5, scale_factor=2.0)
+        ([0.6, 0.8], 1.2)
+    """
+    if not isinstance(data, list) or not data:
+        raise ValueError("Input data must be a non-empty list.")
+
+    filtered_data = [value for value in data if value > threshold]
+    scaled_data = [value * scale_factor for value in filtered_data]
+
+    average_scaled = sum(scaled_data) / len(scaled_data) if scaled_data else None
+
+    return filtered_data, average_scaled
 
 ```
