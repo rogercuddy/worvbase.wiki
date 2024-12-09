@@ -1626,3 +1626,45 @@ def process_data(data, threshold=0.5, scale_factor=1.0):
     return filtered_data, average_scaled
 
 ```
+
+## StrOrPath Example
+```python
+import pathlib
+
+def read_file(path):
+    """
+    Read a file and return its contents as a list of lines.
+
+    Args:
+        path (str or pathlib.Path): Path to the file.
+
+    Returns:
+        list: List of lines in the file.
+
+    Raises:
+        FileNotFoundError: If the file does not exist.
+        OSError: If there is an error reading the file.
+    """
+    if isinstance(path, str):
+        path = pathlib.Path(path)
+
+    try:
+        with path.open('r') as file:
+            return file.readlines()
+    except FileNotFoundError as e:
+        print(f"File '{path}' not found.")
+        raise e
+    except OSError as e:
+        print(f"Error reading file '{path}': {e}")
+        raise e
+
+# Example usage:
+file_path = "example.txt"
+lines = read_file(file_path)
+print(lines)
+
+# Using pathlib.Path object
+file_path = pathlib.Path("example.txt")
+lines = read_file(file_path)
+print(lines)
+```
