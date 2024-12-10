@@ -8,6 +8,9 @@
 [App Example](#app-example)  
 [Example Function Docstring](#transform-bytes-to-strings)  
 [Transform Unit Tests](#transform-unit-tests)  
+[Example Str or Path](#strorpath-example)  
+[Example dictionary of functions](#example-dictionary-of-functions)  
+
 
 ## CompDcompFile
 ```python
@@ -1667,4 +1670,86 @@ print(lines)
 file_path = pathlib.Path("example.txt")
 lines = read_file(file_path)
 print(lines)
+```
+
+## 3.3 version
+```python
+import pathlib
+
+def read_file(path: str | pathlib.Path) -> list[str]:
+    """
+    Read a file and return its contents as a list of lines.
+
+    Args:
+        path (str or pathlib.Path): Path to the file.
+
+    Returns:
+        list: List of lines in the file.
+
+    Raises:
+        FileNotFoundError: If the file does not exist.
+        OSError: If there is an error reading the file.
+    """
+    if isinstance(path, str):
+        path = pathlib.Path(path)
+
+    try:
+        with path.open('r', encoding='utf-8', errors='ignore') as file:
+            return [line.strip() for line in file.readlines()]
+    except FileNotFoundError as e:
+        print(f"Error: File '{path}' not found. {e}")
+        raise e
+    except OSError as e:
+        print(f"Error: Failed to read file '{path}'. {e}")
+        raise e
+
+# Example usage:
+file_path = "example.txt"
+lines = read_file(file_path)
+print(lines)
+
+# Using pathlib.Path object
+file_path = pathlib.Path("example.txt")
+lines = read_file(file_path)
+print(lines)
+
+```
+
+## Example dictionary of functions
+```python
+def add(x, y):
+    return x + y
+
+def subtract(x, y):
+    return x - y
+
+def multiply(x, y):
+    return x * y
+
+def divide(x, y):
+    if y != 0:
+        return x / y
+    return "Cannot divide by zero"
+
+# Dictionary with integer keys mapping to function names
+operations = {
+    1: add,
+    2: subtract,
+    3: multiply,
+    4: divide
+}
+
+# Example usage
+x, y = 10, 5
+
+# Call functions through dictionary lookup
+result1 = operations[1](x, y)  # Calls add(10, 5)
+result2 = operations[2](x, y)  # Calls subtract(10, 5) 
+result3 = operations[3](x, y)  # Calls multiply(10, 5)
+result4 = operations[4](x, y)  # Calls divide(10, 5)
+
+print(result1)  # 15
+print(result2)  # 5
+print(result3)  # 50
+print(result4)  # 2.0
 ```
