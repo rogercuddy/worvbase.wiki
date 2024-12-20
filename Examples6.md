@@ -437,3 +437,131 @@ if __name__ == '__main__':
 
 
 ```
+
+## Example Usages
+```python
+# execute remote command
+from pathlib import Path
+from your_module import SSHClient, CommandExecutionError
+
+HOST = "example.com"
+USERNAME = "user"
+KEY_PATH = Path("/path/to/private_key")
+
+try:
+    with SSHClient(host=HOST, username=USERNAME, key=KEY_PATH) as ssh:
+        # Single Command Execution
+        command_result = ssh.execute_command("uname -a")
+        print("Command Output:", command_result.stdout)
+
+        # Multiple Command Execution
+        commands = ["uptime", "df -h", "whoami"]
+        results = ssh.execute_commands(commands)
+        for idx, result in enumerate(results):
+            print(f"Command {idx + 1}:")
+            print("STDOUT:", result.stdout)
+            print("STDERR:", result.stderr)
+            print("Exit Code:", result.exit_status)
+
+except CommandExecutionError as e:
+    print(f"Failed to execute commands: {e}")
+
+except Exception as e:
+    print(f"Unexpected error: {e}")
+
+```
+
+```python
+# push file
+from pathlib import Path
+from your_module import SSHClient, TransferDirection
+
+HOST = "example.com"
+USERNAME = "user"
+KEY_PATH = Path("/path/to/private_key")
+LOCAL_FILE_PATH = Path("/local/path/to/file.txt")
+REMOTE_FILE_PATH = "/remote/path/to/file.txt"
+
+try:
+    with SSHClient(host=HOST, username=USERNAME, key=KEY_PATH) as ssh:
+        transfer_result = ssh.transfer_file(
+            local_path=LOCAL_FILE_PATH,
+            remote_path=REMOTE_FILE_PATH,
+            direction=TransferDirection.PUSH
+        )
+        print(f"Uploaded {transfer_result.file_size} bytes in {transfer_result.duration:.2f}s")
+        print(f"Transfer speed: {transfer_result.transfer_speed:.2f} bytes/sec")
+
+except Exception as e:
+    print(f"File upload failed: {e}")
+
+```
+
+```python
+# pull file
+from pathlib import Path
+from your_module import SSHClient, TransferDirection
+
+HOST = "example.com"
+USERNAME = "user"
+KEY_PATH = Path("/path/to/private_key")
+REMOTE_FILE_PATH = "/remote/path/to/file.txt"
+LOCAL_FILE_PATH = Path("/local/path/to/file.txt")
+
+try:
+    with SSHClient(host=HOST, username=USERNAME, key=KEY_PATH) as ssh:
+        transfer_result = ssh.transfer_file(
+            local_path=LOCAL_FILE_PATH,
+            remote_path=REMOTE_FILE_PATH,
+            direction=TransferDirection.PULL
+        )
+        print(f"Downloaded {transfer_result.file_size} bytes in {transfer_result.duration:.2f}s")
+        print(f"Transfer speed: {transfer_result.transfer_speed:.2f} bytes/sec")
+
+except Exception as e:
+    print(f"File download failed: {e}")
+
+```
+```python
+# multiples
+from pathlib import Path
+from your_module import SSHClient, TransferDirection, CommandExecutionError
+
+HOST = "example.com"
+USERNAME = "user"
+PRIVATE_KEY = Path("/path/to/private_key")
+REMOTE_FILE_TO_DOWNLOAD = "/remote/path/to/download.txt"
+LOCAL_FILE_TO_DOWNLOAD = Path("/local/path/download.txt")
+LOCAL_FILE_TO_UPLOAD = Path("/local/path/upload.txt")
+REMOTE_FILE_TO_UPLOAD = "/remote/path/to/upload.txt"
+
+try:
+    with SSHClient(host=HOST, username=USERNAME, key=PRIVATE_KEY) as ssh:
+        # Execute a command to ensure connectivity
+        print("Checking connectivity...")
+        command_result = ssh.execute_command("echo 'Hello from remote'")
+        print("Command Output:", command_result.stdout)
+
+        # Download a file
+        download_result = ssh.transfer_file(
+            local_path=LOCAL_FILE_TO_DOWNLOAD,
+            remote_path=REMOTE_FILE_TO_DOWNLOAD,
+            direction=TransferDirection.PULL
+        )
+        print(f"Downloaded {download_result.file_size} bytes in {download_result.duration:.2f}s")
+
+        # Upload a file
+        upload_result = ssh.transfer_file(
+            local_path=LOCAL_FILE_TO_UPLOAD,
+            remote_path=REMOTE_FILE_TO_UPLOAD,
+            direction=TransferDirection.PUSH
+        )
+        print(f"Uploaded {upload_result.file_size} bytes in {upload_result.duration:.2f}s")
+
+except CommandExecutionError as e:
+    print(f"Command execution failed: {e}")
+
+except Exception as ex:
+    print(f"Operation failed: {ex}")
+
+```
