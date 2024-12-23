@@ -1,4 +1,5 @@
 [COR](#cor)  
+[PyEqualizer](#pyequalizer)  
 
 
 ## COR
