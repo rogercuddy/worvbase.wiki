@@ -1,16 +1,11 @@
+[COR](#cor)  
 
 
-
-
-
-
-
+## COR
 Key Points:
-
 Get Operations: Attempt to retrieve from memory cache → Redis → Disk (if Redis is unavailable).
 Set Operations: Add to memory cache → Optionally add to Redis.
 Disk Handler: Only used for retrieval and not for setting or updating data.
-
 1. Handler Interface
 We'll extend the handler interface to include both handle_get and handle_set methods.
 
@@ -299,5 +294,311 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+```
+
+## PyEqualizer
+```python
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Set, Tuple
+from fabric import Connection
+from pathlib import Path
+import logging
+import json
+from packaging import version
+import sys
+
+# Configure logging
+logging.basicConfig(
+    level=logging.DEBUG,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler('package_sync.log'),
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+logger = logging.getLogger(__name__)
+
+# Configure console handler to only show INFO and above
+console_handler = logging.StreamHandler(sys.stdout)
+console_handler.setLevel(logging.INFO)
+logger.addHandler(console_handler)
+
+@dataclass
+class PackageInfo:
+    """Represents package information including version and source."""
+    name: str
+    version: str
+    source_host: Optional[str] = None
+
+    def __lt__(self, other: 'PackageInfo') -> bool:
+        """Compare package versions."""
+        try:
+            return version.parse(self.version) < version.parse(other.version)
+        except version.InvalidVersion:
+            return False
+
+@dataclass
+class HostPackages:
+    """Represents package information for a specific host."""
+    host: str
+    packages: Dict[str, PackageInfo]
+    connection_error: Optional[str] = None
+    install_errors: List[str] = field(default_factory=list)
+
+class HostManager:
+    """Manages SSH connections and command execution on remote hosts."""
+    
+    def __init__(self, user: str, key_path: str):
+        """
+        Initialize HostManager.
+        
+        Args:
+            user: SSH username
+            key_path: Path to SSH private key
+        """
+        self.user = user
+        self.key_path = Path(key_path)
+        if not self.key_path.exists():
+            raise FileNotFoundError(f"SSH key not found at {key_path}")
+
+    def get_connection(self, host: str) -> Connection:
+        """Create a fabric Connection object for the specified host."""
+        return Connection(
+            host=host,
+            user=self.user,
+            connect_kwargs={
+                "key_filename": str(self.key_path)
+            }
+        )
+
+    def get_installed_packages(self, host: str) -> HostPackages:
+        """
+        Get installed packages from a remote host.
+        
+        Args:
+            host: Hostname to connect to
+            
+        Returns:
+            HostPackages object containing package information
+        """
+        try:
+            with self.get_connection(host) as conn:
+                # Source profile and get pip list output
+                result = conn.run(
+                    "source ~/.profile && pip list --format=json",
+                    hide=True
+                )
+                packages = {}
+                for pkg in json.loads(result.stdout):
+                    packages[pkg['name']] = PackageInfo(
+                        name=pkg['name'],
+                        version=pkg['version'],
+                        source_host=host
+                    )
+                return HostPackages(host=host, packages=packages)
+        except Exception as e:
+            logger.error(f"Error connecting to {host}: {str(e)}")
+            return HostPackages(host=host, packages={}, connection_error=str(e))
+
+class PackageManager:
+    """Manages package operations and version comparisons."""
+    
+    def __init__(self, dry_run: bool = False):
+        """
+        Initialize PackageManager.
+        
+        Args:
+            dry_run: If True, don't actually install packages
+        """
+        self.dry_run = dry_run
+
+    def create_master_list(self, host_packages: List[HostPackages]) -> Dict[str, PackageInfo]:
+        """
+        Create master list of packages with highest versions.
+        
+        Args:
+            host_packages: List of HostPackages objects
+            
+        Returns:
+            Dictionary of package names to PackageInfo objects
+        """
+        master_packages: Dict[str, PackageInfo] = {}
+        
+        for host_pkg in host_packages:
+            for pkg_name, pkg_info in host_pkg.packages.items():
+                if pkg_name not in master_packages or pkg_info > master_packages[pkg_name]:
+                    master_packages[pkg_name] = pkg_info
+        
+        return master_packages
+
+    def get_package_differences(
+        self,
+        host_packages: HostPackages,
+        master_packages: Dict[str, PackageInfo]
+    ) -> Dict[str, str]:
+        """
+        Get packages that need to be installed or upgraded.
+        
+        Args:
+            host_packages: HostPackages object for a specific host
+            master_packages: Master list of packages
+            
+        Returns:
+            Dictionary of package names to versions that need to be installed/upgraded
+        """
+        differences = {}
+        for pkg_name, master_pkg in master_packages.items():
+            if pkg_name not in host_packages.packages:
+                differences[pkg_name] = master_pkg.version
+            elif host_packages.packages[pkg_name] < master_pkg:
+                differences[pkg_name] = master_pkg.version
+        return differences
+
+class PackageSynchronizer:
+    """Main orchestrator for package synchronization."""
+    
+    def __init__(
+        self,
+        hosts: List[str],
+        user: str,
+        key_path: str,
+        dry_run: bool = False
+    ):
+        """
+        Initialize PackageSynchronizer.
+        
+        Args:
+            hosts: List of hostnames
+            user: SSH username
+            key_path: Path to SSH private key
+            dry_run: If True, don't actually install packages
+        """
+        self.hosts = hosts
+        self.host_manager = HostManager(user, key_path)
+        self.package_manager = PackageManager(dry_run)
+        self.dry_run = dry_run
+
+    def collect_package_info(self) -> Tuple[Dict[str, PackageInfo], List[HostPackages]]:
+        """
+        Collect package information from all hosts.
+        
+        Returns:
+            Tuple of (master package list, list of host package information)
+        """
+        host_packages = []
+        for host in self.hosts:
+            logger.info(f"Collecting package information from {host}")
+            host_pkg = self.host_manager.get_installed_packages(host)
+            host_packages.append(host_pkg)
+
+        master_packages = self.package_manager.create_master_list(host_packages)
+        return master_packages, host_packages
+
+    def synchronize_packages(
+        self,
+        master_packages: Dict[str, PackageInfo],
+        host_packages: List[HostPackages]
+    ) -> None:
+        """
+        Synchronize packages across all hosts.
+        
+        Args:
+            master_packages: Master list of packages
+            host_packages: List of host package information
+        """
+        for host_pkg in host_packages:
+            if host_pkg.connection_error:
+                logger.error(f"Skipping {host_pkg.host} due to connection error")
+                continue
+
+            differences = self.package_manager.get_package_differences(
+                host_pkg, master_packages
+            )
+            
+            if not differences:
+                logger.info(f"{host_pkg.host} is up to date")
+                continue
+
+            logger.info(f"Updating {len(differences)} packages on {host_pkg.host}")
+            
+            try:
+                with self.host_manager.get_connection(host_pkg.host) as conn:
+                    for pkg_name, pkg_version in differences.items():
+                        cmd = f"source ~/.profile && pip install {pkg_name}=={pkg_version}"
+                        if self.dry_run:
+                            logger.info(f"Would run: {cmd}")
+                        else:
+                            try:
+                                conn.run(cmd, hide=True)
+                                logger.info(f"Installed {pkg_name}=={pkg_version}")
+                            except Exception as e:
+                                error_msg = f"Failed to install {pkg_name}: {str(e)}"
+                                logger.error(error_msg)
+                                host_pkg.install_errors.append(error_msg)
+            except Exception as e:
+                logger.error(f"Error connecting to {host_pkg.host}: {str(e)}")
+
+    def print_master_list(self, master_packages: Dict[str, PackageInfo]) -> None:
+        """Print master package list in a human-readable format."""
+        logger.info("\nMaster Package List:")
+        logger.info("-" * 80)
+        logger.info(f"{'Package':<30} {'Version':<15} {'Source Host':<20}")
+        logger.info("-" * 80)
+        
+        for pkg_name, pkg_info in sorted(master_packages.items()):
+            logger.info(
+                f"{pkg_name:<30} {pkg_info.version:<15} {pkg_info.source_host:<20}"
+            )
+
+    def print_summary(self, host_packages: List[HostPackages]) -> None:
+        """Print summary of errors and status."""
+        logger.info("\nExecution Summary:")
+        logger.info("-" * 80)
+        
+        for host_pkg in host_packages:
+            if host_pkg.connection_error:
+                logger.error(f"{host_pkg.host}: Connection Error - {host_pkg.connection_error}")
+            elif host_pkg.install_errors:
+                logger.error(f"{host_pkg.host}: {len(host_pkg.install_errors)} installation errors")
+                for error in host_pkg.install_errors:
+                    logger.error(f"  - {error}")
+            else:
+                logger.info(f"{host_pkg.host}: Success")
+
+def main():
+    """Main entry point for package synchronization."""
+    # Configuration
+    HOSTS = [
+        "host1.example.com",
+        "host2.example.com",
+        "host3.example.com"
+    ]
+    SSH_USER = "username"
+    SSH_KEY_PATH = "/path/to/private/key"
+    
+    # Create synchronizer
+    synchronizer = PackageSynchronizer(
+        hosts=HOSTS,
+        user=SSH_USER,
+        key_path=SSH_KEY_PATH,
+        dry_run=True  # Set to False to actually install packages
+    )
+    
+    # Collect package information
+    master_packages, host_packages = synchronizer.collect_package_info()
+    
+    # Print master list
+    synchronizer.print_master_list(master_packages)
+    
+    # Synchronize packages
+    synchronizer.synchronize_packages(master_packages, host_packages)
+    
+    # Print summary
+    synchronizer.print_summary(host_packages)
+
+if __name__ == "__main__":
+    main()
+    
 
 ```

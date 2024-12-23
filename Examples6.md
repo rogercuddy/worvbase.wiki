@@ -1,5 +1,207 @@
+[Simple Line Processor](#simpler-line-processor)  
+[Line Processor with history](#line-processor-with-history-navigation)  
+[Remote Utils deprecated](#remote_utils)  
+
+## Simpler Line Processor
+```python
+class LineProcessor:
+    def __init__(self, lines):
+        self.lines = lines
+        self.stack = []
+
+    def process_line(self):
+        if self.lines:
+            line = self.lines.pop(0)
+            self.stack.append(line)
+            return line
+        else:
+            return None
+
+    def go_back(self, num_lines):
+        for _ in range(num_lines):
+            if self.stack:
+                line = self.stack.pop()
+                self.lines.insert(0, line)
+
+    def reset(self):
+        while self.stack:
+            line = self.stack.pop()
+            self.lines.insert(0, line)
+
+# Example usage:
+lines = ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5"]
+processor = LineProcessor(lines)
+
+# Process lines
+while True:
+    line = processor.process_line()
+    if line is None:
+        break
+    print(line)
+
+    # Go back 2 lines
+    if len(processor.stack) == 4:
+        processor.go_back(2)
+        print("Going back 2 lines...")
+
+    # Reset the processor
+    if len(processor.stack) == 2:
+        processor.reset()
+        print("Resetting the processor...")
+
+```
+
+## Line Processor with history navigation
+```python
+from typing import List, Optional, Iterator
+from collections import deque
+from dataclasses import dataclass
+
+@dataclass
+class LinePosition:
+    """Represents a position in the line processing sequence.
+    
+    Attributes:
+        line_number: The current line number (0-based)
+        content: The content of the current line
+    """
+    line_number: int
+    content: str
+
+class LineProcessor:
+    """A text line processor with history navigation capabilities.
+    
+    This processor maintains a history of processed lines and allows backwards
+    navigation while processing. This is useful for scenarios where context
+    from previous lines is needed, such as log analysis or text parsing where
+    multi-line patterns need to be matched.
+    
+    Attributes:
+        _lines: The complete list of lines to process
+        _current_pos: Current position in the line sequence (0-based)
+        _history: Deque containing the processing history
+        _history_size: Maximum size of the history buffer
+    """
+    
+    def __init__(self, lines: List[str], history_size: Optional[int] = None) -> None:
+        """Initialize the LineProcessor.
+        
+        Args:
+            lines: List of text lines to process
+            history_size: Maximum number of historical lines to maintain.
+                If None, will keep all history.
+        
+        Raises:
+            ValueError: If history_size is negative
+        """
+        if history_size is not None and history_size < 0:
+            raise ValueError("History size must be non-negative")
+            
+        self._lines = lines
+        self._current_pos = -1  # Start before first line
+        self._history_size = history_size
+        self._history: deque[LinePosition] = deque(
+            maxlen=history_size if history_size else None
+        )
+
+    def current_position(self) -> Optional[LinePosition]:
+        """Get the current line position.
+        
+        Returns:
+            LinePosition object if within valid lines, None if at start or end
+        """
+        if 0 <= self._current_pos < len(self._lines):
+            return LinePosition(self._current_pos, self._lines[self._current_pos])
+        return None
+
+    def move_back(self, steps: int = 1) -> Optional[LinePosition]:
+        """Move backwards in the processing history.
+        
+        Args:
+            steps: Number of steps to move back
+            
+        Returns:
+            New line position after moving back, or None if at start
+            
+        Raises:
+            ValueError: If steps is negative
+            ValueError: If attempting to move back more steps than available in history
+        """
+        if steps < 0:
+            raise ValueError("Steps must be non-negative")
+            
+        if steps > len(self._history):
+            raise ValueError(
+                f"Cannot move back {steps} steps, only {len(self._history)} "
+                "positions in history"
+            )
+            
+        for _ in range(steps):
+            if self._history:
+                self._current_pos = self._history.pop().line_number - 1
+                
+        return self.next_line()
+
+    def next_line(self) -> Optional[LinePosition]:
+        """Move to and return the next line in the sequence.
+        
+        Returns:
+            LinePosition object for the next line, or None if at end
+        """
+        self._current_pos += 1
+        current = self.current_position()
+        
+        if current:
+            self._history.append(current)
+            
+        return current
+
+    def __iter__(self) -> Iterator[LinePosition]:
+        """Create an iterator over the lines.
+        
+        Returns:
+            Iterator yielding LinePosition objects
+        """
+        while True:
+            current = self.next_line()
+            if not current:
+                break
+            yield current
 
 
+# Example usage
+def process_text() -> None:
+    """Example showing how to use the LineProcessor."""
+    text = [
+        "Line 1: Start of text",
+        "Line 2: Some content",
+        "Line 3: FLAG - Important",
+        "Line 4: Related to flag",
+        "Line 5: More content",
+    ]
+    
+    processor = LineProcessor(text, history_size=10)
+    
+    # Normal iteration
+    print("Normal processing:")
+    for pos in processor:
+        print(f"Processing {pos.line_number}: {pos.content}")
+        
+        # Example: When we see a flag, go back one line for context
+        if "FLAG" in pos.content:
+            print("\nFound flag, getting previous line context...")
+            prev_pos = processor.move_back(1)
+            if prev_pos:
+                print(f"Previous line was: {prev_pos.content}")
+                
+            # Continue processing from the flag line
+            print("Continuing from flag line...\n")
+            
+
+if __name__ == "__main__":
+    process_text()
+
+```
 
 ## remote_utils
 ```python
