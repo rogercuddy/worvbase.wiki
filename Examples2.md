@@ -1,6 +1,25 @@
+[Git assume unchanged](#git-assume-unchanged-note)  
+[Rsync recursive transfer over SSH](#rsync-recursive-transfer-over-ssh)
 [COR](#cor)  
 [PyEqualizer](#pyequalizer)  
+[Simple pip compare](#simple-pip-compare)
 
+
+## Git assume unchanged note
+```bash
+git update-index --assume-unchanged <directory>/*
+```
+```bash
+git update-index --no-assume-unchanged <directory>/*
+```
+
+## Rsync recursive transfer over ssh
+```bash
+rsync -avz -e ssh /path/to/local/directory/ user@remote_host:/path/to/remote/directory/
+```
+```bash
+rsync -avz -e ssh --delete --exclude '*.tmp' /home/user/documents/ user@remote_server:/home/user/backup/
+```
 
 ## COR
 Key Points:
@@ -602,4 +621,121 @@ if __name__ == "__main__":
     main()
     
 
+```
+
+## Simple pip compare
+```python
+#!/usr/bin/env python3
+from typing import Set, Tuple
+import subprocess
+import argparse
+import sys
+
+
+def parse_requirements(filename: str) -> Set[str]:
+    """Parse a pip freeze/list output file and return package names.
+
+    Args:
+        filename: Path to the file containing pip package list
+
+    Returns:
+        Set of package names from the file
+
+    Raises:
+        FileNotFoundError: If the input file doesn't exist
+        ValueError: If the file format is invalid
+    """
+    packages = set()
+    try:
+        with open(filename, 'r') as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                # Handle pip freeze format (package==version)
+                if '==' in line:
+                    packages.add(line.split('==')[0].lower())
+                # Handle pip list format (package    version)
+                else:
+                    packages.add(line.split()[0].lower())
+        return packages
+    except FileNotFoundError:
+        raise FileNotFoundError(f"Reference file {filename} not found")
+    except Exception as e:
+        raise ValueError(f"Error parsing reference file: {str(e)}")
+
+
+def get_installed_packages() -> Set[str]:
+    """Get the set of currently installed Python packages.
+
+    Returns:
+        Set of installed package names
+
+    Raises:
+        RuntimeError: If pip command fails
+    """
+    try:
+        result = subprocess.run(['pip', 'list'], 
+                              capture_output=True, 
+                              text=True, 
+                              check=True)
+        packages = set()
+        # Skip the header lines from pip list output
+        for line in result.stdout.split('\n')[2:]:
+            if line.strip():
+                packages.add(line.split()[0].lower())
+        return packages
+    except subprocess.CalledProcessError as e:
+        raise RuntimeError(f"Failed to get installed packages: {str(e)}")
+
+
+def find_missing_packages(reference: Set[str], installed: Set[str]) -> Set[str]:
+    """Find packages that are in the reference set but not installed.
+
+    Args:
+        reference: Set of package names from reference file
+        installed: Set of currently installed package names
+
+    Returns:
+        Set of package names that are missing from current installation
+    """
+    return reference - installed
+
+
+def main() -> None:
+    """Main function to compare package lists and display missing packages."""
+    parser = argparse.ArgumentParser(
+        description='Compare installed Python packages with a reference list')
+    parser.add_argument('reference_file', 
+                       help='File containing reference package list')
+    parser.add_argument('--quiet', '-q', 
+                       action='store_true',
+                       help='Only output missing package names')
+
+    args = parser.parse_args()
+
+    try:
+        reference_packages = parse_requirements(args.reference_file)
+        installed_packages = get_installed_packages()
+        missing_packages = find_missing_packages(reference_packages, 
+                                               installed_packages)
+
+        if missing_packages:
+            if not args.quiet:
+                print("The following packages are missing from this host:")
+            for package in sorted(missing_packages):
+                print(package)
+            sys.exit(1)
+        else:
+            if not args.quiet:
+                print("All packages from the reference file are installed")
+            sys.exit(0)
+
+    except Exception as e:
+        print(f"Error: {str(e)}", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == '__main__':
+    main()
 ```
