@@ -1,6 +1,8 @@
 [Simple Line Processor](#simpler-line-processor)  
 [Line Processor with history](#line-processor-with-history-navigation)  
 [Remote Utils deprecated](#remote_utils)  
+[Is file modified after](#is-file-modified-after)
+
 
 ## Simpler Line Processor
 ```python
@@ -484,4 +486,147 @@ class TestLogging:
         calls = [call("Executed command: ls"), call("Executed command: pwd")]
         mock_info.assert_has_calls(calls, any_order=True)
 
+```
+
+## Is file modified after
+```python
+from pathlib import Path
+import datetime
+import time
+
+def is_file_modified_after_timestamp(file_path, comparison_timestamp):
+    """
+    Check if a file's modification time is later than a given timestamp using pathlib.
+    
+    Args:
+    file_path (Path or str): Path to the file
+    comparison_timestamp (float or datetime): Timestamp to compare against
+    
+    Returns:
+    bool: True if file is modified after the timestamp, False otherwise
+    """
+    # Convert to Path object if it's not already one
+    path = Path(file_path)
+    
+    # Get the file's modification time using Path method
+    file_mtime = path.stat().st_mtime
+    
+    # If comparison_timestamp is a datetime, convert it to timestamp
+    if isinstance(comparison_timestamp, datetime.datetime):
+        comparison_timestamp = comparison_timestamp.timestamp()
+    
+    # Compare modification time with the timestamp
+    return file_mtime > comparison_timestamp
+```
+## Test is modified after
+```python
+@pytest.fixture
+def temp_file():
+    """
+    Fixture to create a temporary file for testing
+    """
+    with tempfile.NamedTemporaryFile(delete=False) as temp:
+        temp.write(b"Test content")
+        temp.flush()
+        yield temp.name
+    
+    # Cleanup
+    try:
+        os.unlink(temp.name)
+    except:
+        pass
+
+@pytest.fixture
+def older_timestamp():
+    """
+    Fixture to provide a timestamp from the past
+    """
+    return time.time() - 3600  # 1 hour ago
+
+@pytest.fixture
+def future_timestamp():
+    """
+    Fixture to provide a timestamp in the future
+    """
+    return time.time() + 3600  # 1 hour from now
+
+def test_file_modified_after_past_timestamp(temp_file, older_timestamp):
+    """
+    Test that the file is considered modified when comparing against an older timestamp
+    """
+    assert is_file_modified_after_timestamp(temp_file, older_timestamp) == True
+
+def test_file_modified_after_future_timestamp(temp_file, future_timestamp):
+    """
+    Test that the file is not considered modified when comparing against a future timestamp
+    """
+    assert is_file_modified_after_timestamp(temp_file, future_timestamp) == False
+
+@pytest.mark.parametrize("timestamp_type", [
+    "float",
+    "datetime",
+])
+def test_different_timestamp_types(temp_file, timestamp_type):
+    """
+    Test the function works with different timestamp input types
+    """
+    if timestamp_type == "float":
+        comparison_timestamp = time.time() - 3600
+    else:
+        comparison_timestamp = datetime.datetime.now() - datetime.timedelta(hours=1)
+    
+    assert is_file_modified_after_timestamp(temp_file, comparison_timestamp) == True
+
+def test_modification_after_creating_file(temp_file):
+    """
+    Test file modification by writing to the file after initial creation
+    """
+    # Get initial timestamp
+    initial_timestamp = time.time() - 1
+    
+    # Modify the file
+    with open(temp_file, 'a') as f:
+        f.write("Additional content")
+    
+    # Check if modification time is updated
+    assert is_file_modified_after_timestamp(temp_file, initial_timestamp) == True
+
+def test_nonexistent_file():
+    """
+    Test behavior when file does not exist
+    """
+    with pytest.raises(FileNotFoundError):
+        is_file_modified_after_timestamp("/path/to/nonexistent/file.txt", time.time())
+
+@pytest.mark.parametrize("comparison_input", [
+    time.time(),
+    datetime.datetime.now(),
+    1704067200,  # Specific timestamp
+])
+def test_various_comparison_inputs(temp_file, comparison_input):
+    """
+    Test the function with various types of comparison timestamps
+    """
+    # Ensure the test passes with different input types
+    result = is_file_modified_after_timestamp(temp_file, comparison_input)
+    assert isinstance(result, bool)
+
+def test_precise_timestamp_comparison(temp_file):
+    """
+    Test precise timestamp comparison
+    """
+    # Create a timestamp just before file creation
+    just_before_creation = time.time() - 0.1
+    
+    # Verify the file modification is detected
+    assert is_file_modified_after_timestamp(temp_file, just_before_creation) == True
+
+# Optional: Performance test (can be skipped)
+def test_performance(temp_file, benchmark):
+    """
+    Optional benchmark to check function performance
+    Requires pytest-benchmark to be installed
+    """
+    result = benchmark(is_file_modified_after_timestamp, temp_file, time.time() - 3600)
+    assert result is True
 ```
