@@ -1,7 +1,9 @@
 [Simple Line Processor](#simpler-line-processor)  
 [Line Processor with history](#line-processor-with-history-navigation)  
 [Remote Utils deprecated](#remote_utils)  
-[Is file modified after](#is-file-modified-after)
+[Is file modified after](#is-file-modified-after)  
+[Get unique temp path](#get-a-specific-tempdir)  
+[Tests for unique temp path](#tests-for-specific-tempdir)  
 
 
 ## Simpler Line Processor
@@ -629,4 +631,304 @@ def test_performance(temp_file, benchmark):
     """
     result = benchmark(is_file_modified_after_timestamp, temp_file, time.time() - 3600)
     assert result is True
+```
+
+## Get a specific tempdir
+```python
+import os
+import logging
+from pathlib import Path
+import tempfile
+from typing import Optional, Union
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO, 
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+def get_unique_temp_path(
+    name: str, 
+    create_dir: bool = False, 
+    base_dir: Optional[Union[str, Path]] = None
+) -> str:
+    """
+    Generate a unique temporary path based on the given name.
+    
+    Args:
+        name (str): Base name for the temporary path
+        create_dir (bool, optional): Whether to create the directory. Defaults to False.
+        base_dir (Optional[Union[str, Path]], optional): Base directory for temp path. 
+                  Defaults to system temporary directory.
+    
+    Returns:
+        str: Full path to a unique temporary directory
+    
+    Raises:
+        ValueError: If name is empty or contains invalid path characters
+        PermissionError: If there are insufficient permissions to create directory
+        OSError: For other OS-related errors
+    """
+    # Validate input name
+    if not name:
+        raise ValueError("Name cannot be empty")
+    
+    # Validate name for path safety
+    try:
+        Path(name)
+    except ValueError as e:
+        raise ValueError(f"Invalid name for path: {e}")
+    
+    # Determine base directory
+    try:
+        if base_dir is None:
+            base_temp_dir = Path(tempfile.gettempdir())
+        else:
+            base_temp_dir = Path(base_dir).resolve()
+        
+        # Ensure base directory exists
+        if not base_temp_dir.exists():
+            raise ValueError(f"Base directory does not exist: {base_temp_dir}")
+        
+        # Ensure base directory is writable
+        if not os.access(base_temp_dir, os.W_OK):
+            raise PermissionError(f"No write permission for directory: {base_temp_dir}")
+    
+    except (TypeError, ValueError) as e:
+        logger.error(f"Error processing base directory: {e}")
+        raise
+    
+    # Generate unique path
+    counter: int = 0
+    while True:
+        try:
+            # Create path with optional counter
+            if counter == 0:
+                full_path = base_temp_dir / name
+            else:
+                full_path = base_temp_dir / f"{name}_{counter}"
+            
+            # Check if path exists
+            if not full_path.exists():
+                # Optionally create directory
+                if create_dir:
+                    try:
+                        full_path.mkdir(parents=True, exist_ok=False)
+                        logger.info(f"Created directory: {full_path}")
+                    except PermissionError:
+                        logger.error(f"Permission denied when creating directory: {full_path}")
+                        raise
+                
+                # Return as string
+                return str(full_path)
+            
+            # Increment counter if path exists
+            counter += 1
+        
+        except OSError as e:
+            logger.error(f"OS error occurred: {e}")
+            raise
+        
+        # Prevent infinite loop with reasonable limit
+        if counter > 10000:
+            raise RuntimeError(f"Could not generate unique path after {counter} attempts")
+
+def main() -> None:
+    """
+    Demonstration of get_unique_temp_path function
+    """
+    try:
+        # Standard system temp directory usage
+        print("Standard temp dir path:")
+        std_path = get_unique_temp_path("my_project")
+        print(std_path)
+        
+        # Custom base directory
+        custom_base_dir = "/tmp/custom_base"
+        os.makedirs(custom_base_dir, exist_ok=True)
+        
+        print("\nCustom base directory path:")
+        custom_path = get_unique_temp_path("my_project", base_dir=custom_base_dir)
+        print(custom_path)
+        
+        # Create directory
+        print("\nCreate directory:")
+        created_path = get_unique_temp_path("my_project", create_dir=True)
+        print(created_path)
+        
+    except Exception as e:
+        logger.error(f"An error occurred: {e}", exc_info=True)
+
+if __name__ == "__main__":
+    main()
+
+```
+## Tests for specific tempdir
+```python
+import os
+import tempfile
+import pytest
+from pathlib import Path
+import logging
+
+# Import the function to test
+from your_module import get_unique_temp_path
+
+class TestUniquePathGeneration:
+    """
+    Test suite for unique temporary path generation
+    """
+    
+    @pytest.fixture
+    def temp_base_dir(self, tmp_path):
+        """
+        Fixture to provide a temporary base directory for testing
+        """
+        return tmp_path
+
+    def test_basic_path_generation(self, temp_base_dir):
+        """
+        Test basic path generation without directory creation
+        """
+        path = get_unique_temp_path("test_dir", base_dir=temp_base_dir)
+        assert not Path(path).exists()
+        assert Path(path).parent == temp_base_dir
+
+    def test_path_creation_flag(self, temp_base_dir):
+        """
+        Test directory creation when flag is True
+        """
+        path = get_unique_temp_path("test_dir", create_dir=True, base_dir=temp_base_dir)
+        assert Path(path).exists()
+        assert Path(path).is_dir()
+
+    def test_multiple_unique_paths(self, temp_base_dir):
+        """
+        Verify multiple calls generate unique paths
+        """
+        paths = [
+            get_unique_temp_path("test_dir", base_dir=temp_base_dir) 
+            for _ in range(5)
+        ]
+        
+        # Ensure all paths are unique
+        assert len(set(paths)) == 5
+
+    @pytest.mark.parametrize("name", [
+        "valid_dir",
+        "snake_case_dir",
+        "camelCaseDir",
+        "dir-with-hyphen",
+        "dir_with_underscore",
+    ])
+    def test_valid_directory_names(self, name, temp_base_dir):
+        """
+        Test various valid directory name formats
+        """
+        path = get_unique_temp_path(name, base_dir=temp_base_dir)
+        assert name in str(path)
+
+class TestErrorHandling:
+    """
+    Test suite for error handling scenarios
+    """
+    
+    def test_empty_name_raises_error(self):
+        """
+        Verify empty name raises ValueError
+        """
+        with pytest.raises(ValueError, match="Name cannot be empty"):
+            get_unique_temp_path("")
+
+    @pytest.mark.parametrize("invalid_name", [
+        "/absolute/path",
+        "../relative/path",
+        "path/with/slashes",
+        r"windows\path"
+    ])
+    def test_invalid_path_names(self, invalid_name):
+        """
+        Test handling of invalid path names
+        """
+        with pytest.raises(ValueError, match="Invalid name for path"):
+            get_unique_temp_path(invalid_name)
+
+    def test_nonexistent_base_dir(self):
+        """
+        Test handling of nonexistent base directory
+        """
+        non_existent_dir = "/path/that/definitely/does/not/exist"
+        with pytest.raises(ValueError, match="Base directory does not exist"):
+            get_unique_temp_path("test_dir", base_dir=non_existent_dir)
+
+class TestPermissionsAndAccessibility:
+    """
+    Test suite for permissions and directory accessibility
+    """
+    
+    @pytest.fixture
+    def readonly_dir(self, tmp_path):
+        """
+        Create a read-only directory
+        """
+        ro_dir = tmp_path / "readonly"
+        ro_dir.mkdir()
+        ro_dir.chmod(0o555)  # Read and execute permissions only
+        return ro_dir
+
+    def test_readonly_directory(self, readonly_dir):
+        """
+        Verify behavior with read-only directory
+        """
+        with pytest.raises(PermissionError):
+            get_unique_temp_path("test_dir", create_dir=True, base_dir=readonly_dir)
+
+class TestLoggingBehavior:
+    """
+    Test suite for logging behavior
+    """
+    
+    def test_logging_on_directory_creation(self, caplog, temp_base_dir):
+        """
+        Verify logging occurs when directory is created
+        """
+        # Set logging level to capture INFO logs
+        caplog.set_level(logging.INFO)
+        
+        path = get_unique_temp_path("test_dir", create_dir=True, base_dir=temp_base_dir)
+        
+        # Check log messages
+        assert any("Created directory" in record.message for record in caplog.records)
+
+class TestPerformanceAndEdgeCases:
+    """
+    Performance and edge case testing
+    """
+    
+    def test_many_unique_paths(self, temp_base_dir, benchmark):
+        """
+        Benchmark path generation performance
+        """
+        def generate_paths():
+            return get_unique_temp_path("performance_test", base_dir=temp_base_dir)
+        
+        result = benchmark(generate_paths)
+        assert result is not None
+
+    def test_extremely_long_name(self, temp_base_dir):
+        """
+        Test handling of very long directory names
+        """
+        long_name = "a" * 255  # Most filesystems have a max filename length
+        path = get_unique_temp_path(long_name, base_dir=temp_base_dir)
+        assert len(Path(path).name) <= 255
+
+def test_system_temp_dir_default():
+    """
+    Test default behavior uses system temp directory
+    """
+    path = get_unique_temp_path("test_dir")
+    system_temp = Path(tempfile.gettempdir())
+    assert Path(path).parent == system_temp
 ```
