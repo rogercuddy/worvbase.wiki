@@ -1753,3 +1753,224 @@ print(result2)  # 5
 print(result3)  # 50
 print(result4)  # 2.0
 ```
+
+## Create Dated Workdir
+```python
+from pathlib import Path
+from datetime import datetime
+import os
+from typing import Optional
+
+def create_dated_workdir(allow_numeric_suffix: bool = False) -> Path:
+    """Creates a dated work directory under user's home directory.
+    
+    Creates a directory structure: ~/work/YYYY-MM-DD
+    If allow_numeric_suffix is True and the dated directory exists,
+    it will append incrementing numbers (e.g. YYYY-MM-DD-1) until
+    finding an available name.
+    
+    Args:
+        allow_numeric_suffix: If True, appends numbers to find unique name.
+            Defaults to False.
+            
+    Returns:
+        Path: Full path to the created directory.
+        
+    Raises:
+        FileExistsError: If target directory exists and allow_numeric_suffix is False.
+        OSError: If directory creation fails due to permissions or other OS issues.
+    """
+    # Get home directory and create base work directory if needed
+    home_dir = Path.home()
+    work_dir = home_dir / 'work'
+    work_dir.mkdir(exist_ok=True)
+    
+    # Get current date in YYYY-MM-DD format
+    today = datetime.now().strftime('%Y-%m-%d')
+    target_dir = work_dir / today
+    
+    # If directory exists and we're not allowed to append numbers
+    if target_dir.exists() and not allow_numeric_suffix:
+        raise FileExistsError(f"Directory {target_dir} already exists")
+        
+    # If directory doesn't exist, create and return it
+    if not target_dir.exists():
+        target_dir.mkdir()
+        return target_dir
+        
+    # Handle numeric suffix case
+    if allow_numeric_suffix:
+        counter = 1
+        while True:
+            numbered_dir = work_dir / f"{today}-{counter}"
+            if not numbered_dir.exists():
+                numbered_dir.mkdir()
+                return numbered_dir
+            counter += 1
+            
+    # This shouldn't be reachable but satisfies type checking
+    return target_dir
+```
+
+## Workdir unit tests
+```python
+import pytest
+from pathlib import Path
+from datetime import datetime
+from unittest.mock import patch, MagicMock
+from work_directory import create_dated_workdir  # Assuming the function is in work_directory.py
+
+class TestCreateDatedWorkdir:
+    """Test suite for create_dated_workdir function.
+    
+    Tests directory creation functionality including path handling,
+    numeric suffixes, and error conditions.
+    """
+    
+    @pytest.fixture
+    def mock_home(self) -> Path:
+        """Fixture providing a mock home directory path.
+        
+        Returns:
+            Path: Mocked home directory path
+        """
+        return Path('/mock/home/user')
+        
+    @pytest.fixture
+    def mock_date(self) -> str:
+        """Fixture providing a consistent test date.
+        
+        Returns:
+            str: Date string in YYYY-MM-DD format
+        """
+        return '2024-01-08'
+        
+    @pytest.fixture
+    def expected_base_path(self, mock_home: Path, mock_date: str) -> Path:
+        """Fixture providing expected base path for work directory.
+        
+        Args:
+            mock_home: Mock home directory path
+            mock_date: Mock date string
+            
+        Returns:
+            Path: Expected work directory path
+        """
+        return mock_home / 'work' / mock_date
+    
+    @pytest.fixture
+    def patched_env(self, mock_home: Path, mock_date: str):
+        """Fixture that patches necessary environment functions.
+        
+        Args:
+            mock_home: Mock home directory path
+            mock_date: Mock date string
+            
+        Yields:
+            dict: Dictionary containing patch objects
+        """
+        with patch('pathlib.Path.home', return_value=mock_home), \
+             patch('datetime.datetime') as mock_datetime:
+            
+            # Configure mock datetime
+            mock_datetime.now.return_value = datetime.strptime(mock_date, '%Y-%m-%d')
+            yield {
+                'home': mock_home,
+                'datetime': mock_datetime
+            }
+            
+    def test_creates_new_directory(self, patched_env: dict, 
+                                 expected_base_path: Path) -> None:
+        """Test creation of new work directory when it doesn't exist.
+        
+        Args:
+            patched_env: Patch environment fixture
+            expected_base_path: Expected directory path
+        """
+        with patch('pathlib.Path.exists', return_value=False), \
+             patch('pathlib.Path.mkdir') as mock_mkdir:
+            
+            result = create_dated_workdir()
+            
+            assert result == expected_base_path
+            # Verify mkdir was called for both work and dated directories
+            assert mock_mkdir.call_count == 2
+            
+    def test_existing_directory_no_suffix(self, patched_env: dict, 
+                                        expected_base_path: Path) -> None:
+        """Test behavior when directory exists and numeric suffix not allowed.
+        
+        Args:
+            patched_env: Patch environment fixture
+            expected_base_path: Expected directory path
+        """
+        with patch('pathlib.Path.exists', return_value=True), \
+             patch('pathlib.Path.mkdir') as mock_mkdir:
+            
+            with pytest.raises(FileExistsError) as exc_info:
+                create_dated_workdir(allow_numeric_suffix=False)
+                
+            assert str(expected_base_path) in str(exc_info.value)
+            # Only work directory mkdir should be called
+            assert mock_mkdir.call_count == 1
+            
+    @pytest.mark.parametrize("existing_dirs,expected_suffix", [
+        ([0], 1),  # Base dir exists, should create -1
+        ([0, 1], 2),  # Base and -1 exist, should create -2
+        ([0, 1, 2], 3),  # Multiple exists, should create -3
+    ])
+    def test_numeric_suffix(self, patched_env: dict, expected_base_path: Path,
+                          existing_dirs: list, expected_suffix: int) -> None:
+        """Test numeric suffix generation with various existing directories.
+        
+        Args:
+            patched_env: Patch environment fixture
+            expected_base_path: Expected base directory path
+            existing_dirs: List of existing directory suffixes (0 = base dir)
+            expected_suffix: Expected suffix for new directory
+        """
+        def mock_exists(path: Path) -> bool:
+            if str(path) == str(expected_base_path):
+                return 0 in existing_dirs
+            suffix = int(str(path).split('-')[-1])
+            return suffix in existing_dirs
+            
+        with patch('pathlib.Path.exists', side_effect=mock_exists), \
+             patch('pathlib.Path.mkdir') as mock_mkdir:
+            
+            result = create_dated_workdir(allow_numeric_suffix=True)
+            
+            expected_path = expected_base_path.parent / f"{expected_base_path.name}-{expected_suffix}"
+            assert result == expected_path
+            assert mock_mkdir.call_count >= 1
+            
+    def test_permission_error(self, patched_env: dict) -> None:
+        """Test handling of permission error during directory creation.
+        
+        Args:
+            patched_env: Patch environment fixture
+        """
+        with patch('pathlib.Path.exists', return_value=False), \
+             patch('pathlib.Path.mkdir', side_effect=PermissionError("Access denied")):
+            
+            with pytest.raises(OSError) as exc_info:
+                create_dated_workdir()
+                
+            assert "Access denied" in str(exc_info.value)
+            
+    def test_work_dir_creation(self, patched_env: dict) -> None:
+        """Test creation of work directory if it doesn't exist.
+        
+        Args:
+            patched_env: Patch environment fixture
+        """
+        mock_exists_calls = [False, False]  # work dir doesn't exist, dated dir doesn't exist
+        with patch('pathlib.Path.exists', side_effect=mock_exists_calls), \
+             patch('pathlib.Path.mkdir') as mock_mkdir:
+            
+            create_dated_workdir()
+            
+            assert mock_mkdir.call_count == 2
+            # Verify first mkdir was called with exist_ok=True
+            assert mock_mkdir.call_args_list[0].kwargs.get('exist_ok', False)
+```
