@@ -10,6 +10,8 @@
 [Transform Unit Tests](#transform-unit-tests)  
 [Example Str or Path](#strorpath-example)  
 [Example dictionary of functions](#example-dictionary-of-functions)  
+[Create Dated Workdir](#create-dated-workdir)  
+
 
 
 ## CompDcompFile
@@ -1973,4 +1975,105 @@ class TestCreateDatedWorkdir:
             assert mock_mkdir.call_count == 2
             # Verify first mkdir was called with exist_ok=True
             assert mock_mkdir.call_args_list[0].kwargs.get('exist_ok', False)
+```
+
+## Remove Files
+```python
+from pathlib import Path
+from typing import Union, List, Optional
+import logging
+from datetime import datetime
+
+def remove_files(
+    pattern: str, 
+    directory: Union[str, Path], 
+    recursive: bool = False, 
+    dry_run: bool = False,
+    backup: bool = False,
+    older_than: Optional[datetime] = None
+) -> List[Path]:
+    """Remove files matching a pattern in the specified directory.
+    
+    Removes files matching the given pattern in the specified directory.
+    Provides options for recursive removal, dry run mode, backing up files,
+    and filtering by age.
+    
+    Args:
+        pattern: Glob pattern for matching files (e.g., "*.txt", "test*.*")
+        directory: Directory path as string or Path object
+        recursive: If True, search directories recursively. Defaults to False.
+        dry_run: If True, only list files that would be removed. Defaults to False.
+        backup: If True, create .bak files before removal. Defaults to False.
+        older_than: If provided, only remove files older than this datetime.
+            Defaults to None.
+            
+    Returns:
+        List[Path]: List of paths that were removed (or would be removed in dry_run mode)
+        
+    Raises:
+        FileNotFoundError: If the specified directory doesn't exist
+        PermissionError: If lacking permissions to access directory or remove files
+        OSError: For other operating system related errors
+        
+    Examples:
+        >>> remove_files("*.tmp", "/tmp")  # Remove all .tmp files
+        >>> remove_files("*.log", "/var/log", recursive=True)  # Recursive removal
+        >>> remove_files("*.txt", "docs", dry_run=True)  # Preview files to remove
+    """
+    try:
+        # Convert to Path object and verify directory exists
+        path = Path(directory)
+        if not path.exists():
+            raise FileNotFoundError(f"Directory not found: {directory}")
+        if not path.is_dir():
+            raise NotADirectoryError(f"Not a directory: {directory}")
+            
+        # Configure logging
+        logging.basicConfig(level=logging.INFO)
+        logger = logging.getLogger(__name__)
+        
+        # Track removed files
+        removed_files: List[Path] = []
+        
+        # Use rglob for recursive or glob for non-recursive
+        glob_func = path.rglob if recursive else path.glob
+        
+        # Process matching files
+        for file in glob_func(pattern):
+            if not file.is_file():
+                continue
+                
+            # Check file age if specified
+            if older_than and file.stat().st_mtime > older_than.timestamp():
+                continue
+                
+            try:
+                # Create backup if requested
+                if backup and not dry_run:
+                    backup_path = file.with_suffix(file.suffix + '.bak')
+                    file.rename(backup_path)
+                    logger.info(f'Created backup: {backup_path}')
+                
+                # Remove file or simulate removal
+                if dry_run:
+                    logger.info(f'Would remove: {file}')
+                else:
+                    file.unlink()
+                    logger.info(f'Removed: {file}')
+                    
+                removed_files.append(file)
+                
+            except PermissionError:
+                logger.error(f'Permission denied: {file}')
+                raise
+            except OSError as e:
+                logger.error(f'Error processing {file}: {e}')
+                raise
+                
+        return removed_files
+        
+    except Exception as e:
+        logger.error(f'Error in remove_files: {str(e)}')
+        raise
+
 ```
