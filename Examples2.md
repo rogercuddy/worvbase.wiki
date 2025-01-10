@@ -3,7 +3,7 @@
 [COR](#cor)  
 [PyEqualizer](#pyequalizer)  
 [Simple pip compare](#simple-pip-compare)
-
+[Get Logger Details](#get-logger-details)  
 
 ## Git assume unchanged note
 ```bash
@@ -738,4 +738,52 @@ def main() -> None:
 
 if __name__ == '__main__':
     main()
+```
+
+## Get Logger Details
+```python
+import logging
+
+def print_logger_details():
+    # Get the root logger
+    root_logger = logging.getLogger()
+    
+    # Print root logger details
+    print("Root Logger Details:")
+    print_logger_info(root_logger)
+    
+    # Iterate through all existing loggers
+    print("\nAll Existing Loggers:")
+    for name in logging.Logger.manager.loggerDict:
+        logger = logging.getLogger(name)
+        print(f"\nLogger Name: {name}")
+        print_logger_info(logger)
+
+def print_logger_info(logger):
+    # Check if logger has handlers
+    if logger.handlers:
+        print("  Handlers:")
+        for i, handler in enumerate(logger.handlers, 1):
+            print(f"    Handler {i}:")
+            print(f"      Level: {logging.getLevelName(handler.level)}")
+            
+            # Print formatter details if exists
+            if handler.formatter:
+                print(f"      Formatter: {handler.formatter._fmt}")
+            else:
+                print("      No formatter set")
+    else:
+        print("  No handlers configured")
+    
+    # Print logger's effective level
+    print(f"  Effective Level: {logging.getLevelName(logger.level)}")
+
+# Configure some example loggers to demonstrate
+logging.basicConfig(level=logging.DEBUG)
+logging.getLogger('custom1').setLevel(logging.INFO)
+logging.getLogger('custom2').addHandler(logging.StreamHandler())
+
+# Call the function to print logger details
+print_logger_details()
+
 ```
