@@ -2,7 +2,7 @@
 [Rsync recursive transfer over SSH](#rsync-recursive-transfer-over-ssh)
 [COR](#cor)  
 [PyEqualizer](#pyequalizer)  
-[Simple pip compare](#simple-pip-compare)
+[Simple pip compare](#simple-pip-compare)  
 [Get Logger Details](#get-logger-details)  
 
 ## Git assume unchanged note
