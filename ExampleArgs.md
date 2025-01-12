@@ -99,7 +99,8 @@ if __name__ == "__main__":
     main()
 
 ```
-[Temp2](#https://github.com/rogercuddy/worvbase/wiki/images/tmp2.png)
+[[/images/tmp2.png|Temp2]]
+
 
 
 
