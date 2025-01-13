@@ -104,43 +104,65 @@ if __name__ == "__main__":
 ```
 
 ```text
-Here’s how the acceptance criteria for the epic can be written in a **Given-When-Then** format:
+Here’s a structured description and acceptance criteria for the design change in your release process:
 
 ---
 
-**Epic Title:** Migrate to Standardized SDM System for Release Management
+### **Description of the Design Change**
+The release process is being redesigned to replace the custom deployment system with a suite of commercial tools to streamline, standardize, and automate deployments across environments. The new design involves the integration of **Jenkins**, **BitBucket**, **XLR**, and **Ansible** to handle deployment tasks, as follows:
 
-**Epic Description:**  
-As an organization, we want to migrate from our custom-built release management system to the company's standardized SDM system (Jenkins, Bitbucket, XLR, Ansible) to enhance maintainability, improve consistency across teams, and align with enterprise best practices.
+1. **File Deployments**:  
+   Source code and configuration files (Python, Perl, Shell, and others) will be managed via BitBucket, with deployment workflows orchestrated using Jenkins and executed by Ansible for host-level deployments.
+   
+2. **SQL/DDL Execution**:  
+   Database changes (SQL/DDL) will be handled by automated pipelines in Jenkins, using pre-configured Ansible playbooks that ensure execution via schema owner credentials. Scripts will be version-controlled in BitBucket.
 
-**Acceptance Criteria (Given-When-Then):**
+3. **Autosys JIL Management**:  
+   Autosys job definitions (JIL files) will be managed as source files in BitBucket. Pipelines in Jenkins, integrated with XLR for workflow orchestration, will handle the addition, modification, or removal of Autosys jobs.
 
-1. **Workflow Migration:**
-   - **Given** the existing release workflows in the custom-built system,  
-   - **When** they are recreated in the SDM system,  
-   - **Then** all workflows should function correctly as validated by end-to-end tests.
-
-2. **Documentation:**
-   - **Given** the new release processes in the SDM system,  
-   - **When** documentation is created,  
-   - **Then** it should be comprehensive, accessible to stakeholders, and reviewed for accuracy.
-
-3. **System Decommissioning:**
-   - **Given** the successful migration to the SDM system,  
-   - **When** the old release system is no longer required,  
-   - **Then** it should be decommissioned with no loss of functionality or data.
-
-4. **Team Training:**
-   - **Given** the new SDM system is in place,  
-   - **When** training sessions are conducted for the teams,  
-   - **Then** team members should demonstrate proficiency through post-training evaluations.
-
-5. **Seamless Transition:**
-   - **Given** the development and delivery pipelines,  
-   - **When** the migration occurs,  
-   - **Then** there should be no disruptions to ongoing projects, confirmed through stakeholder feedback and monitoring.
+The design emphasizes consistency, traceability, and auditability across all deployment types. 
 
 ---
 
-This format ensures clarity and alignment with Agile practices while enabling clear validation of the epic’s success criteria. Let me know if further refinements are needed!
+### **Acceptance Criteria in Given-When-Then Format**
+
+#### **File Deployments**
+- **Given** source code or configuration files are committed to a BitBucket repository,  
+  **When** a Jenkins pipeline is triggered,  
+  **Then** Ansible must deploy the files to the target host filesystem as per the configuration and log the deployment status.  
+
+- **Given** an incorrect or incomplete configuration in the Ansible playbook,  
+  **When** a Jenkins pipeline is triggered,  
+  **Then** the process must fail with meaningful error messages, and no partial deployment should occur.
+
+#### **SQL/DDL Execution**
+- **Given** SQL/DDL scripts are stored in a BitBucket repository,  
+  **When** the Jenkins pipeline is triggered,  
+  **Then** the scripts must execute on the target database schema using the schema owner credentials, with execution logs stored for auditing.
+
+- **Given** a schema mismatch or syntax error in an SQL/DDL script,  
+  **When** a Jenkins pipeline runs the script,  
+  **Then** the process must fail and alert the team, ensuring no unintended changes are applied.
+
+#### **Autosys JIL Management**
+- **Given** a new, updated, or removed JIL file is committed to a BitBucket repository,  
+  **When** a Jenkins pipeline is triggered,  
+  **Then** the Autosys job changes must be applied or reverted as defined, with logs detailing the changes for review.
+
+- **Given** a JIL file contains a syntax error or missing configuration,  
+  **When** the pipeline runs,  
+  **Then** the process must fail with detailed feedback on the error, and no invalid changes should propagate.
+
+#### **General Automation and Orchestration**
+- **Given** deployment requests across all types (file, SQL/DDL, JIL),  
+  **When** pipelines are executed,  
+  **Then** XLR must orchestrate the workflows to ensure all dependencies are respected, and the end-to-end process completes successfully or fails with traceable logs.
+
+- **Given** deployment activity occurs,  
+  **When** it completes,  
+  **Then** an audit log must be generated, including the initiator, timestamp, deployment details, and status.
+
+---
+
+
 ```
