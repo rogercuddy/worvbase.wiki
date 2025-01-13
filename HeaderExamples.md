@@ -102,3 +102,45 @@ if __name__ == "__main__":
     main()
 
 ```
+
+```text
+Here’s how the acceptance criteria for the epic can be written in a **Given-When-Then** format:
+
+---
+
+**Epic Title:** Migrate to Standardized SDM System for Release Management
+
+**Epic Description:**  
+As an organization, we want to migrate from our custom-built release management system to the company's standardized SDM system (Jenkins, Bitbucket, XLR, Ansible) to enhance maintainability, improve consistency across teams, and align with enterprise best practices.
+
+**Acceptance Criteria (Given-When-Then):**
+
+1. **Workflow Migration:**
+   - **Given** the existing release workflows in the custom-built system,  
+   - **When** they are recreated in the SDM system,  
+   - **Then** all workflows should function correctly as validated by end-to-end tests.
+
+2. **Documentation:**
+   - **Given** the new release processes in the SDM system,  
+   - **When** documentation is created,  
+   - **Then** it should be comprehensive, accessible to stakeholders, and reviewed for accuracy.
+
+3. **System Decommissioning:**
+   - **Given** the successful migration to the SDM system,  
+   - **When** the old release system is no longer required,  
+   - **Then** it should be decommissioned with no loss of functionality or data.
+
+4. **Team Training:**
+   - **Given** the new SDM system is in place,  
+   - **When** training sessions are conducted for the teams,  
+   - **Then** team members should demonstrate proficiency through post-training evaluations.
+
+5. **Seamless Transition:**
+   - **Given** the development and delivery pipelines,  
+   - **When** the migration occurs,  
+   - **Then** there should be no disruptions to ongoing projects, confirmed through stakeholder feedback and monitoring.
+
+---
+
+This format ensures clarity and alignment with Agile practices while enabling clear validation of the epic’s success criteria. Let me know if further refinements are needed!
+```
