@@ -1,4 +1,144 @@
+[Fabric get multiple](#fabric-get-multi)
+[Some redis stuff](#main-and-network)
 
+## Fabric get multi
+```python
+from fabric import Connection
+from fabric.transfer import Transfer
+import os
+from pathlib import Path
+
+def download_remote_files(
+    host, 
+    username, 
+    remote_dir, 
+    local_dir, 
+    key_filename=None, 
+    password=None
+):
+    """
+    Download all files from a remote directory to a local directory
+    
+    :param host: Remote host address
+    :param username: SSH username
+    :param remote_dir: Path to remote directory
+    :param local_dir: Local destination directory
+    :param key_filename: Path to SSH private key (optional)
+    :param password: SSH password (optional)
+    """
+    # Ensure local directory exists
+    Path(local_dir).mkdir(parents=True, exist_ok=True)
+    
+    try:
+        # Establish SSH connection
+        conn = Connection(
+            host=host, 
+            user=username, 
+            connect_kwargs={
+                'key_filename': key_filename,
+                'password': password
+            }
+        )
+        
+        # Create transfer object
+        transfer = Transfer(conn)
+        
+        # List remote files
+        result = conn.run(f'ls {remote_dir}', hide=True)
+        remote_files = result.stdout.strip().split('\n')
+        
+        # Download each file
+        for remote_file in remote_files:
+            remote_path = os.path.join(remote_dir, remote_file)
+            local_path = os.path.join(local_dir, remote_file)
+            
+            try:
+                # Download file
+                transfer.get(remote_path, local_path)
+                print(f"Downloaded: {remote_file}")
+            
+            except Exception as file_error:
+                print(f"Error downloading {remote_file}: {file_error}")
+        
+        # Close the connection
+        conn.close()
+    
+    except Exception as conn_error:
+        print(f"Connection error: {conn_error}")
+
+# Example usage with different connection methods
+def main():
+    # Method 1: SSH Key Authentication
+    download_remote_files(
+        host='example.com',
+        username='myuser',
+        remote_dir='/path/to/remote/directory',
+        local_dir='./downloaded_files',
+        key_filename='/path/to/private/key'
+    )
+    
+    # Method 2: Password Authentication
+    download_remote_files(
+        host='another-example.com',
+        username='myuser',
+        remote_dir='/path/to/remote/directory',
+        local_dir='./downloaded_files',
+        password='my_ssh_password'
+    )
+
+# Alternative approach with more advanced filtering
+def download_with_filtering(
+    host, 
+    username, 
+    remote_dir, 
+    local_dir, 
+    file_filter=None,
+    key_filename=None
+):
+    """
+    Download remote files with optional filtering
+    
+    :param file_filter: Function to filter files (optional)
+    """
+    conn = Connection(
+        host=host, 
+        user=username, 
+        connect_kwargs={'key_filename': key_filename}
+    )
+    transfer = Transfer(conn)
+    
+    # Get list of remote files
+    result = conn.run(f'ls {remote_dir}', hide=True)
+    remote_files = result.stdout.strip().split('\n')
+    
+    # Apply optional filtering
+    if file_filter:
+        remote_files = [f for f in remote_files if file_filter(f)]
+    
+    # Download filtered files
+    for remote_file in remote_files:
+        remote_path = os.path.join(remote_dir, remote_file)
+        local_path = os.path.join(local_dir, remote_file)
+        
+        transfer.get(remote_path, local_path)
+        print(f"Downloaded: {remote_file}")
+    
+    conn.close()
+
+# Example with filtering
+def example_with_filter():
+    # Download only .log files
+    download_with_filtering(
+        host='example.com',
+        username='myuser',
+        remote_dir='/var/log',
+        local_dir='./log_backup',
+        file_filter=lambda f: f.endswith('.log')
+    )
+
+if __name__ == '__main__':
+    main()
+```
 
 ## Main and Network
 ```python
