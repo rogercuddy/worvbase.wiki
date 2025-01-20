@@ -1,4 +1,5 @@
-
+[COR Idea](#cor-idea)  
+[GenScript](#genscript)  
 
 
 ## COR idea
@@ -328,5 +329,239 @@ if __name__ == "__main__":
 
 ## Tests
 ```python
+
+```
+
+## GenScript
+```python
+from typing import List, Tuple, Optional
+import oracledb
+from dataclasses import dataclass
+import textwrap
+import logging
+from datetime import datetime
+import os
+
+@dataclass
+class ConfigEntry:
+    """
+    Represents a row from the ADHOC_STG.STG_INT_DYNAMICSTG_CONFIG table.
+    
+    Attributes:
+        source_system_key: The source system key identifier
+        data_source_id: The data source identifier
+        exec_order: The execution order of the command
+        command: The actual command to be executed
+        command_desc: Description of the command
+        command_type: Type of the command
+        event_name: Name of the event
+        insert_dtm: Insert datetime
+        is_active: Active status flag
+        is_ignore: Ignore flag
+    """
+    source_system_key: int
+    data_source_id: str
+    exec_order: int
+    command: str
+    command_desc: str
+    command_type: str
+    event_name: str
+    insert_dtm: str
+    is_active: str
+    is_ignore: str
+
+class SQLScriptGenerator:
+    """
+    Generates SQL loading scripts for the ADHOC_STG.STG_INT_DYNAMICSTG_CONFIG table.
+    
+    This class queries the source table and generates a SQL script that can recreate
+    the entries for a given source system key and data source ID combination.
+    """
+    
+    def __init__(self, conn_str: str):
+        """
+        Initialize the generator with database connection string.
+        
+        Args:
+            conn_str: Oracle database connection string
+        """
+        self.conn_str = conn_str
+        self.logger = self._setup_logger()
+        
+    def _setup_logger(self) -> logging.Logger:
+        """
+        Set up logging configuration.
+        
+        Returns:
+            Configured logger instance
+        """
+        # Create logs directory if it doesn't exist
+        os.makedirs('logs', exist_ok=True)
+        
+        # Create logger
+        logger = logging.getLogger('SQLScriptGenerator')
+        logger.setLevel(logging.DEBUG)
+        
+        # Create handlers
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        file_handler = logging.FileHandler(f'logs/sql_generator_{timestamp}.log')
+        console_handler = logging.StreamHandler()
+        
+        # Create formatters and add it to handlers
+        log_format = '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+        file_formatter = logging.Formatter(log_format)
+        console_formatter = logging.Formatter('%(levelname)s - %(message)s')
+        
+        file_handler.setFormatter(file_formatter)
+        console_handler.setFormatter(console_formatter)
+        
+        # Set levels for handlers
+        file_handler.setLevel(logging.DEBUG)
+        console_handler.setLevel(logging.INFO)
+        
+        # Add handlers to the logger
+        logger.addHandler(file_handler)
+        logger.addHandler(console_handler)
+        
+        return logger
+        
+    def fetch_config_entries(self, ssk: int, data_source_id: str) -> List[ConfigEntry]:
+        """
+        Fetch configuration entries from the database.
+        
+        Args:
+            ssk: Source system key
+            data_source_id: Data source identifier
+            
+        Returns:
+            List of ConfigEntry objects ordered by exec_order
+            
+        Raises:
+            oracledb.Error: If database operation fails
+            ValueError: If no entries found for the given combination
+        """
+        self.logger.info(f"Fetching config entries for SSK={ssk} and Data_source_id={data_source_id}")
+        
+        query = """
+        SELECT source_system_key, data_source_id, exec_order, 
+               command, command_desc, command_type, event_name,
+               insert_dtm, is_active, is_ignore
+        FROM ADHOC_STG.STG_INT_DYNAMICSTG_CONFIG
+        WHERE source_system_key = :ssk
+        AND data_source_id = :data_source_id
+        ORDER BY exec_order
+        """
+        
+        try:
+            with oracledb.connect(self.conn_str) as connection:
+                self.logger.debug("Database connection established")
+                with connection.cursor() as cursor:
+                    cursor.execute(query, ssk=ssk, data_source_id=data_source_id)
+                    rows = cursor.fetchall()
+                    
+                    if not rows:
+                        self.logger.error(f"No entries found for SSK={ssk} and Data_source_id={data_source_id}")
+                        raise ValueError(f"No entries found for SSK={ssk} and Data_source_id={data_source_id}")
+                    
+                    self.logger.info(f"Found {len(rows)} entries")
+                    self.logger.debug(f"First row exec_order: {rows[0][2]}, Last row exec_order: {rows[-1][2]}")
+                    return [ConfigEntry(*row) for row in rows]
+                    
+        except oracledb.Error as e:
+            self.logger.error(f"Database error occurred: {str(e)}")
+            raise
+
+    def generate_script(self, ssk: int, data_source_id: str) -> str:
+        """
+        Generate SQL script for loading configuration entries.
+        
+        Args:
+            ssk: Source system key
+            data_source_id: Data source identifier
+            
+        Returns:
+            Generated SQL script as string
+            
+        Raises:
+            ValueError: If no entries found for the given combination
+        """
+        self.logger.info(f"Starting script generation for SSK={ssk} and Data_source_id={data_source_id}")
+        entries = self.fetch_config_entries(ssk, data_source_id)
+        
+        # Start building the script
+        script_parts = []
+        
+        # Variable declarations
+        self.logger.debug("Generating variable declarations")
+        script_parts.append(textwrap.dedent(f"""
+        SET DEFINE OFF;
+        
+        DECLARE
+            v_SSK NUMBER(38);
+            v_DATA_SOURCE_ID VARCHAR2(64);
+        BEGIN
+            v_SSK := {ssk};
+            v_DATA_SOURCE_ID := '{data_source_id}';
+        """))
+        
+        # Delete existing entries
+        self.logger.debug("Adding delete statement")
+        script_parts.append(textwrap.dedent("""
+            DELETE FROM ADHOC_STG.STG_INT_DYNAMICSTG_CONFIG 
+            WHERE SOURCE_SYSTEM_KEY = v_SSK 
+            AND DATA_SOURCE_ID = v_DATA_SOURCE_ID;
+        """))
+        
+        # Generate insert statements
+        self.logger.debug(f"Generating {len(entries)} insert statements")
+        for entry in entries:
+            self.logger.debug(f"Processing entry with exec_order={entry.exec_order}")
+            insert_stmt = f"""
+            INSERT INTO ADHOC_STG.STG_INT_DYNAMICSTG_CONFIG 
+            (SOURCE_SYSTEM_KEY,DATA_SOURCE_ID,EXEC_ORDER,COMMAND,COMMAND_DESC,
+            COMMAND_TYPE,EVENT_NAME,INSERT_DTM,IS_ACTIVE,IS_IGNORE)
+            SELECT v_SSK, v_DATA_SOURCE_ID, {entry.exec_order},
+            '{entry.command}', '{entry.command_desc}', '{entry.command_type}',
+            '{entry.event_name}', SYSDATE, '{entry.is_active}', '{entry.is_ignore}'
+            FROM DUAL;
+            """
+            script_parts.append(textwrap.dedent(insert_stmt))
+        
+        # End the script
+        self.logger.debug("Adding commit and end statements")
+        script_parts.append(textwrap.dedent("""
+        COMMIT;
+        END;
+        /
+        """))
+        
+        self.logger.info("Script generation completed successfully")
+        return "\n".join(script_parts)
+
+def main(conn_str: str, ssk: int, data_source_id: str) -> None:
+    """
+    Main function to generate and save SQL script.
+    
+    Args:
+        conn_str: Oracle database connection string
+        ssk: Source system key
+        data_source_id: Data source identifier
+    """
+    generator = SQLScriptGenerator(conn_str)
+    try:
+        script = generator.generate_script(ssk, data_source_id)
+        output_file = f"load_config_{ssk}_{data_source_id}.sql"
+        with open(output_file, 'w') as f:
+            f.write(script)
+        generator.logger.info(f"Script generated successfully: {output_file}")
+    except (oracledb.Error, ValueError) as e:
+        generator.logger.error(f"Error generating script: {str(e)}")
+
+if __name__ == "__main__":
+    # Example usage
+    CONN_STR = "your_connection_string_here"
+    SSK = 38  # Example SSK
+    DATA_SOURCE_ID = "IBM_CCE_MONTHLY"  # Example data source ID
+    main(CONN_STR, SSK, DATA_SOURCE_ID)
 
 ```
