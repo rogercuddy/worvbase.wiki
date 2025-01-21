@@ -2077,3 +2077,15 @@ def remove_files(
         raise
 
 ```
+## winscp
+```text
+WinSCP has demonstrated compatibility with various versions of OpenSSH over time. For instance, WinSCP 5.19.4 was reported to work seamlessly with OpenSSH 8.1, with no known incompatibilities. 
+WINSCP - FREE SFTP AND FTP CLIENT
+
+However, with the release of OpenSSH 8.8, certain changes affected authentication methods, notably the disabling of the ssh-rsa algorithm by default. This led to authentication issues with some clients, including earlier versions of WinSCP. To address this, WinSCP introduced support for rsa-sha2-256 and rsa-sha2-512 SSH public key algorithms starting from version 5.20. 
+WINSCP - FREE SFTP AND FTP CLIENT
+
+As of January 2025, the latest version of WinSCP is 6.4.2, released on January 16, 2025. This version includes several enhancements and bug fixes, such as synchronization actions that can be pushed to the background queue and an upgraded SSH core to a pre-release snapshot of PuTTY 0.83. 
+WINSCP - FREE SFTP AND FTP CLIENT
+
+```
