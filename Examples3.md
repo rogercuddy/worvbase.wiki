@@ -565,3 +565,203 @@ if __name__ == "__main__":
     main(CONN_STR, SSK, DATA_SOURCE_ID)
 
 ```
+
+## Escape SQL
+```python
+from typing import Optional
+
+def escape_sql_string(value: Optional[str]) -> str:
+    """
+    Escapes single quotes in a string for use in SQL statements.
+    
+    Handles None values and ensures proper escaping of single quotes
+    for SQL string literals. The function doubles any single quotes
+    in the input string as per SQL standard.
+    
+    Args:
+        value: Input string to escape, can be None
+        
+    Returns:
+        Escaped string safe for SQL statements. Returns empty string if input is None.
+        
+    Examples:
+        >>> escape_sql_string("O'Brien")
+        "O''Brien"
+        >>> escape_sql_string("No quotes")
+        "No quotes"
+        >>> escape_sql_string("Multiple 'single' quotes")
+        "Multiple ''single'' quotes"
+        >>> escape_sql_string(None)
+        ""
+        >>> escape_sql_string("'Quote at start")
+        "''Quote at start"
+        >>> escape_sql_string("Quote at end'")
+        "Quote at end''"
+    """
+    if value is None:
+        return ""
+    
+    # Replace each single quote with two single quotes
+    return value.replace("'", "''")
+
+
+if __name__ == "__main__":
+    # Example usage and testing
+    test_strings = [
+        "O'Brien",
+        "No quotes here",
+        "Multiple 'single' quotes",
+        "'Quote at start",
+        "Quote at end'",
+        None,
+        "It's a 'complex' string with 'multiple' quotes",
+        "'",
+        "''",
+        "''"
+    ]
+    
+    for test_str in test_strings:
+        escaped = escape_sql_string(test_str)
+        print(f"Original: {test_str!r}")
+        print(f"Escaped:  {escaped!r}")
+        print("-" * 50)
+
+```
+
+## StringWrap Tests
+```python
+import pytest
+from typing import Optional
+from sql_escape import escape_sql_string
+
+class TestSQLStringEscape:
+    """
+    Test suite for SQL string escaping utility.
+    
+    Tests various scenarios for escaping SQL strings, including edge cases,
+    different quote positions, and special cases.
+    """
+    
+    @pytest.mark.parametrize("input_str, expected", [
+        ("O'Brien", "O''Brien"),
+        ("No quotes", "No quotes"),
+        ("Multiple 'single' quotes", "Multiple ''single'' quotes"),
+        ("'Quote at start", "''Quote at start"),
+        ("Quote at end'", "Quote at end''"),
+        ("It's a 'complex' string", "It''s a ''complex'' string"),
+        ("", ""),
+        ("'", "''"),
+        ("''", "''''"),
+        ("'''", "''''''"),
+    ])
+    def test_quote_escaping(self, input_str: str, expected: str) -> None:
+        """
+        Test escaping of single quotes in various positions.
+        
+        Args:
+            input_str: Input string to test
+            expected: Expected escaped output
+        """
+        assert escape_sql_string(input_str) == expected
+        
+    def test_none_input(self) -> None:
+        """Test handling of None input value."""
+        assert escape_sql_string(None) == ""
+        
+    def test_special_characters(self) -> None:
+        """Test preservation of special characters."""
+        input_str = "Test\nNew'Line\tTab"
+        expected = "Test\nNew''Line\tTab"
+        assert escape_sql_string(input_str) == expected
+        
+    def test_unicode_strings(self) -> None:
+        """Test handling of Unicode strings with quotes."""
+        input_str = "Unicode'测试'string"
+        expected = "Unicode''测试''string"
+        assert escape_sql_string(input_str) == expected
+        
+    def test_multiple_consecutive_quotes(self) -> None:
+        """Test handling of multiple consecutive quotes."""
+        assert escape_sql_string("a''''b") == "a''''''''b"
+        
+    @pytest.mark.parametrize("input_str", [
+        "Normal string",
+        "'Quoted string'",
+        "String with 'quotes'",
+        "Multiple 'single' 'quotes' here",
+        "'Start' and 'end'"
+    ])
+    def test_idempotency(self, input_str: str) -> None:
+        """
+        Test that escaping an already escaped string doesn't corrupt it.
+        
+        Args:
+            input_str: Input string to test
+        """
+        once_escaped = escape_sql_string(input_str)
+        twice_escaped = escape_sql_string(once_escaped)
+        # Escaping twice should produce different results
+        assert twice_escaped != once_escaped
+        
+    def test_whitespace_preservation(self) -> None:
+        """Test preservation of various whitespace characters."""
+        input_str = "  Spaces  'and'\ttabs\nand\rnewlines  "
+        expected = "  Spaces  ''and''\ttabs\nand\rnewlines  "
+        assert escape_sql_string(input_str) == expected
+        
+    @pytest.mark.parametrize("input_str", [
+        "'",
+        "'''",
+        "'''''",
+        "'test'",
+        "test'test'test",
+    ])
+    def test_quote_count(self, input_str: str) -> None:
+        """
+        Test that the number of quotes in output is exactly double the input.
+        
+        Args:
+            input_str: Input string to test
+        """
+        result = escape_sql_string(input_str)
+        input_quote_count = input_str.count("'")
+        result_quote_count = result.count("'")
+        assert result_quote_count == input_quote_count * 2
+        
+    def test_empty_string(self) -> None:
+        """Test handling of empty string."""
+        assert escape_sql_string("") == ""
+
+    @pytest.fixture
+    def complex_sql_string(self) -> str:
+        """
+        Fixture providing a complex SQL string with various quote scenarios.
+        
+        Returns:
+            Complex test string
+        """
+        return """
+        SELECT 'O''Brien''s', 'McDonald''s'
+        FROM dual
+        WHERE name = 'John's Place'
+        AND description = 'It''s complicated'
+        """
+
+    def test_complex_sql_string(self, complex_sql_string: str) -> None:
+        """
+        Test escaping of a complex SQL string with multiple quote scenarios.
+        
+        Args:
+            complex_sql_string: Complex SQL string fixture
+        """
+        escaped = escape_sql_string(complex_sql_string)
+        # Verify all single quotes are properly doubled
+        assert escaped.count("'") == complex_sql_string.count("'") * 2
+        # Verify no single quotes remain
+        assert "'" not in escaped.replace("''", "")
+
+if __name__ == "__main__":
+    pytest.main([__file__])
+
+```
+
