@@ -99,7 +99,6 @@ if __name__ == "__main__":
     main()
 
 ```
-[[/images/tmp2.png|Temp2]]
 
 
 
