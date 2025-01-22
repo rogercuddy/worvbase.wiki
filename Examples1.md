@@ -2239,3 +2239,159 @@ if __name__ == '__main__':
     main()
 
 ```
+
+## two
+```python
+import paramiko
+import socket
+
+def check_ssh_host_key_algorithms(hostname, port=22, username=None):
+    """
+    Check SSH host key algorithms supported by a remote host
+    
+    :param hostname: SSH server hostname or IP
+    :param port: SSH port (default 22)
+    :param username: Optional username
+    """
+    try:
+        # Create transport directly
+        transport = paramiko.Transport((hostname, port))
+        
+        try:
+            # Connect without specifying key type
+            transport.connect()
+            
+            print(f"SSH Host Key Information for {hostname}:")
+            print("-" * 50)
+            
+            # Get server key information
+            server_key = transport.get_remote_server_key()
+            if server_key:
+                print("Server Host Key:")
+                print(f"  Key Type: {server_key.get_name()}")
+                try:
+                    print(f"  Key Bits: {server_key.get_bits()}")
+                except Exception:
+                    print("  Key Bits: Unable to determine")
+            
+            # Get security options
+            sec_options = transport.get_security_options()
+            
+            # Print supported algorithms
+            algorithm_types = [
+                ('Key Exchange Algorithms', sec_options.kex),
+                ('Host Key Algorithms', sec_options.key),
+                ('Client to Server Encryption', sec_options.ciphers),
+                ('MAC Algorithms', sec_options.mac),
+                ('Client to Server Compression', sec_options.compression)
+            ]
+            
+            for algo_name, algorithms in algorithm_types:
+                print(f"\n{algo_name}:")
+                for alg in algorithms:
+                    print(f"  - {alg}")
+            
+            return sec_options
+        
+        except paramiko.SSHException as ssh_err:
+            print(f"SSH Error: {ssh_err}")
+        except Exception as connect_error:
+            print(f"Connection Error: {connect_error}")
+        
+        finally:
+            # Always close the transport
+            transport.close()
+    
+    except socket.gaierror:
+        print(f"Could not resolve hostname: {hostname}")
+    except socket.error as sock_error:
+        print(f"Socket error: {sock_error}")
+    except Exception as e:
+        print(f"Unexpected error: {e}")
+
+def check_ssh_host_key_socket(hostname, port=22):
+    """
+    Alternative method using socket to check SSH server
+    """
+    import socket
+    import ssl
+    
+    try:
+        # Create socket connection
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(10)  # 10-second timeout
+        
+        # Connect to SSH port
+        sock.connect((hostname, port))
+        
+        # Get server banner
+        banner = sock.recv(1024).decode('utf-8', errors='ignore')
+        print("SSH Server Banner:")
+        print(banner.strip())
+        
+        sock.close()
+    
+    except Exception as e:
+        print(f"Error connecting to SSH server: {e}")
+
+def check_ssh_host_key_openssl(hostname, port=22):
+    """
+    Use OpenSSL to check SSL/TLS certificate and connection details
+    """
+    import subprocess
+    
+    try:
+        # Use OpenSSL to get server certificate
+        cmd = [
+            'openssl', 's_client', 
+            '-connect', f'{hostname}:{port}',
+            '-showcerts',
+            '-starttls', 'ssh'
+        ]
+        
+        result = subprocess.run(
+            cmd, 
+            capture_output=True, 
+            text=True, 
+            timeout=10
+        )
+        
+        print("Server Certificate Details:")
+        print(result.stdout)
+    
+    except subprocess.CalledProcessError as e:
+        print(f"OpenSSL error: {e}")
+    except FileNotFoundError:
+        print("OpenSSL not installed")
+    except Exception as e:
+        print(f"Unexpected error: {e}")
+
+def main():
+    # List of hosts to check
+    hosts = [
+        'github.com',
+        'gitlab.com',
+        'bitbucket.org'
+    ]
+    
+    for host in hosts:
+        print(f"\n{'='*60}")
+        print(f"Checking host: {host}")
+        print(f"{'='*60}")
+        
+        # Method 1: Paramiko detailed check
+        print("\n1. Paramiko Detailed Check:")
+        check_ssh_host_key_algorithms(host)
+        
+        # Method 2: Socket banner check
+        print("\n2. Socket Banner Check:")
+        check_ssh_host_key_socket(host)
+        
+        # Method 3: OpenSSL certificate check
+        print("\n3. OpenSSL Certificate Check:")
+        check_ssh_host_key_openssl(host)
+
+if __name__ == '__main__':
+    main()
+
+```
