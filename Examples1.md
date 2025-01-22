@@ -2089,3 +2089,153 @@ As of January 2025, the latest version of WinSCP is 6.4.2, released on January 1
 WINSCP - FREE SFTP AND FTP CLIENT
 
 ```
+
+## CheckAlgos
+```python
+import paramiko
+import socket
+
+def check_ssh_host_key_algorithms(hostname, port=22, username=None):
+    """
+    Check SSH host key algorithms supported by a remote host
+    
+    :param hostname: SSH server hostname or IP
+    :param port: SSH port (default 22)
+    :param username: Optional username (can use 'git' or 'root')
+    """
+    try:
+        # Create SSH client
+        ssh = paramiko.SSHClient()
+        
+        # Automatically add unknown hosts
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        
+        # Perform key exchange to get server algorithms
+        transport = paramiko.Transport((hostname, port))
+        
+        try:
+            # List of key exchange methods to try
+            kex_algorithms = [
+                'diffie-hellman-group-exchange-sha256',
+                'diffie-hellman-group-exchange-sha1',
+                'diffie-hellman-group14-sha256',
+                'diffie-hellman-group14-sha1',
+                'diffie-hellman-group1-sha1'
+            ]
+            
+            # List of host key algorithms
+            host_key_algorithms = [
+                'ssh-rsa',
+                'ssh-dss',
+                'ssh-ed25519',
+                'ecdsa-sha2-nistp256',
+                'ecdsa-sha2-nistp384',
+                'ecdsa-sha2-nistp521'
+            ]
+            
+            # Connect with specific parameters
+            transport.connect(
+                username=username,
+                hostkey_type='ssh-rsa',
+                disabled_algorithms={
+                    'kex': [alg for alg in kex_algorithms if alg != kex_algorithms[0]],
+                    'key': [alg for alg in host_key_algorithms if alg != host_key_algorithms[0]]
+                }
+            )
+            
+            # Get server key information
+            server_keys = transport.get_remote_server_key()
+            
+            # Collect and print algorithm details
+            print(f"SSH Host Key Information for {hostname}:")
+            print("-" * 50)
+            
+            print("Server Host Keys:")
+            print(f"  Key Type: {server_keys.get_name()}")
+            print(f"  Key Bits: {server_keys.get_bits()}")
+            
+            print("\nSupported Key Exchange Algorithms:")
+            for alg in transport.get_security_options().kex:
+                print(f"  - {alg}")
+            
+            print("\nSupported Host Key Algorithms:")
+            for alg in transport.get_security_options().key:
+                print(f"  - {alg}")
+            
+            print("\nSupported Encryption Algorithms:")
+            print("  Client to Server:")
+            for alg in transport.get_security_options().ciphers:
+                print(f"  - {alg}")
+            
+            print("\nSupported MAC Algorithms:")
+            for alg in transport.get_security_options().mac:
+                print(f"  - {alg}")
+            
+            return transport.get_security_options()
+        
+        except Exception as connect_error:
+            print(f"Connection Error: {connect_error}")
+        
+        finally:
+            # Close the transport
+            transport.close()
+    
+    except socket.gaierror:
+        print(f"Could not resolve hostname: {hostname}")
+    except socket.error as sock_error:
+        print(f"Socket error: {sock_error}")
+    except Exception as e:
+        print(f"Unexpected error: {e}")
+
+# Alternative method using OpenSSH
+def check_ssh_host_key_openssh(hostname, port=22):
+    """
+    Use OpenSSH command to list key algorithms
+    """
+    import subprocess
+    
+    try:
+        # Run SSH key scan
+        result = subprocess.run(
+            ['ssh-keyscan', '-t', 'rsa,dsa,ecdsa,ed25519', '-p', str(port), hostname], 
+            capture_output=True, 
+            text=True
+        )
+        
+        print("SSH Host Keys:")
+        print(result.stdout)
+        
+        # Verbose key details
+        verbose_result = subprocess.run(
+            ['ssh-keygen', '-l', '-f', '/dev/stdin'], 
+            input=result.stdout, 
+            capture_output=True, 
+            text=True
+        )
+        
+        print("\nKey Fingerprints:")
+        print(verbose_result.stdout)
+        
+    except subprocess.CalledProcessError as e:
+        print(f"Error running ssh-keyscan: {e}")
+    except FileNotFoundError:
+        print("ssh-keyscan or ssh-keygen not installed")
+
+def main():
+    # Example usage
+    hostname = 'github.com'  # Or any SSH server
+    
+    # Method 1: Using Paramiko
+    print("Paramiko Method:")
+    check_ssh_host_key_algorithms(hostname)
+    
+    print("\n" + "="*60 + "\n")
+    
+    # Method 2: Using OpenSSH tools
+    print("OpenSSH Method:")
+    check_ssh_host_key_openssh(hostname)
+
+if __name__ == '__main__':
+    main()
+
+```
