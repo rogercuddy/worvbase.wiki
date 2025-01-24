@@ -101,5 +101,58 @@ if __name__ == "__main__":
 ```
 
 
+## Hooks Example
+```python
+# Method 1: Using monkey patching
+import json
+
+# Store the original function
+original_dumps = json.dumps
+
+# Define our hook function
+def dumps_hook(*args, **kwargs):
+    print(f"Args received: {args}")
+    print("JSON dumps was called!")
+    return original_dumps(*args, **kwargs)
+
+# Replace the original function with our hook
+json.dumps = dumps_hook
+
+# Now any call to json.dumps will go through our hook
+result = json.dumps({"test": 123})
+
+
+# Method 2: Using a decorator/wrapper
+from functools import wraps
+import requests
+
+# Store original function
+original_get = requests.get
+
+# Create wrapper
+def get_hook(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        print(f"HTTP GET request to: {args[0]}")
+        return func(*args, **kwargs)
+    return wrapper
+
+# Apply hook
+requests.get = get_hook(requests.get)
+
+# Now any requests.get will go through our hook
+# response = requests.get('https://api.example.com')
+
+
+# Method 3: Using class inheritance
+class MyList(list):
+    def append(self, item):
+        print(f"Appending item: {item}")
+        super().append(item)
+
+# Using the hooked list
+my_list = MyList()
+my_list.append(42)
+```
 
 
