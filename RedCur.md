@@ -1,0 +1,582 @@
+[Flask Example](#flask-example)  
+[Web Interface Example](#web-interface-example)  
+
+
+## Flask Example
+```python
+"""Flask application for managing configuration data using fakeredis.
+
+This application simulates configuration data stored as Redis hashes (one per environment)
+and provides endpoints for loading/saving configuration data as well as a status endpoint.
+"""
+
+from flask import Flask, render_template, request, jsonify
+import random
+from typing import Any, Dict
+import logging
+import fakeredis
+
+app = Flask(__name__)
+logging.basicConfig(level=logging.DEBUG, format="%(asctime)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
+# Create a global fakeredis instance to simulate Redis.
+redis_client = fakeredis.FakeStrictRedis()
+
+# Define the available environments.
+ENVIRONMENTS = ['dev', 'qa', 'rt', 'uat', 'prod']
+
+
+def initialize_data() -> None:
+    """Initialize configuration data for each environment with at least 100 rows."""
+    for env in ENVIRONMENTS:
+        redis_key = f"{env}-config"
+        # Generate 100 key/value pairs.
+        data: Dict[str, str] = {f"Key{i}": f"{env.capitalize()} Value {i}" for i in range(1, 101)}
+        redis_client.hmset(redis_key, data)
+
+
+# Preload the data into the fakeredis instance.
+initialize_data()
+
+
+@app.route("/")
+def index() -> str:
+    """Render the main UI page with user information from the remote-user header."""
+    username: str = request.headers.get("remote-user", "User Name goes here")
+    return render_template("index.html", environments=ENVIRONMENTS, user=username)
+
+
+@app.route("/load_config", methods=["GET"])
+def load_config() -> Any:
+    """Load configuration for a given environment.
+
+    Expects query parameters:
+      - env: one of dev, qa, rt, uat, prod.
+      - encrypted: a flag that indicates the encryption state (ignored for now).
+
+    Returns:
+      A JSON object with the configuration data as a list of {"key": ..., "value": ...}.
+    """
+    env = request.args.get("env")
+    encrypted = request.args.get("encrypted", "false")
+    # logger.debug(f"Encrypted value is: {encrypted}")
+    if env not in ENVIRONMENTS:
+        return jsonify({"error": "Invalid environment"}), 400
+
+    redis_key = f"{env}-config"
+    config = redis_client.hgetall(redis_key)
+    data = []
+    for k, v in config.items():
+        key_str = k.decode("utf-8") if isinstance(k, bytes) else k
+        value_str = v.decode("utf-8") if isinstance(v, bytes) else v
+        data.append({"key": key_str, "value": value_str})
+
+    # Sort data by key for consistent ordering.
+    data.sort(key=lambda x: x["key"])
+    return jsonify({"data": data})
+
+
+@app.route("/save_config", methods=["POST"])
+def save_config() -> Any:
+    """Save configuration data for a given environment.
+
+    Expects a JSON payload with:
+      - env: one of dev, qa, rt, uat, prod.
+      - encrypted: encryption flag (ignored for now).
+      - data: list of key/value pairs.
+    """
+    content = request.get_json()
+    env = content.get("env")
+    encrypted = content.get("encrypted", "false")
+    data = content.get("data", [])
+
+    if env not in ENVIRONMENTS:
+        return jsonify({"error": "Invalid environment"}), 400
+
+    redis_key = f"{env}-config"
+    new_data = {item["key"]: item["value"] for item in data}
+
+    # Overwrite the existing hash.
+    redis_client.delete(redis_key)
+    redis_client.hmset(redis_key, new_data)
+    return jsonify({"status": "success"})
+
+
+@app.route("/redis_status", methods=["GET"])
+def redis_status() -> Any:
+    """Return random status for each redis instance.
+
+    For each environment, there is a 70% chance the instance is online and 30% chance offline.
+    """
+    statuses = {}
+    for env in ENVIRONMENTS:
+        statuses[env] = "online" if random.random() < 0.7 else "offline"
+    return jsonify(statuses)
+
+
+@app.route("/push", methods=["POST"])
+def push() -> Any:
+    """Simulate a push operation with a 50% chance of success or failure,
+    optionally returning additional text.
+    """
+    is_success = random.choice([True, False])
+    # 50% chance to include additional text.
+    additional = " - Additional info provided." if random.choice([True, False]) else ""
+    if is_success:
+        return jsonify({"status": "success", "message": "Push operation succeeded" + additional})
+    return jsonify({"status": "failure", "message": "Push operation failed" + additional})
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
+
+```
+
+## Web Interface Example
+```html
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Configuration Manager</title>
+    <!-- Include jQuery and jQuery EasyUI styles and scripts -->
+    <link
+      rel="stylesheet"
+      type="text/css"
+      href="https://www.jeasyui.com/easyui/themes/default/easyui.css"
+    />
+    <link
+      rel="stylesheet"
+      type="text/css"
+      href="https://www.jeasyui.com/easyui/themes/icon.css"
+    />
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://www.jeasyui.com/easyui/jquery.easyui.min.js"></script>
+    <style>
+      /* Highlight edited rows with a slightly darker shade */
+      .edited-row {
+        background-color: #fff2b2;
+      }
+      /* Status indicator styles */
+      .status-indicator {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-left: 5px;
+      }
+      .online {
+        background-color: green;
+      }
+      .offline {
+        background-color: red;
+      }
+      /* Override datagrid cell style to use 10pt Arial */
+      .datagrid-cell {
+        font-size: 10pt;
+        font-family: Arial, sans-serif;
+      }
+      /* Ensure the layout fills the viewport */
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        padding: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- EasyUI layout with north, west, south, and center panes -->
+    <div class="easyui-layout" data-options="fit:true">
+      <!-- North pane: header with user name and Redis status indicators -->
+      <div data-options="region:'north'" style="height:60px; padding:10px;">
+        <div style="float:left;">
+          <!-- Display user name from template variable -->
+          <span id="user-label">{{ user|default('User Name goes here') }}</span>
+          <h2 style="display:inline; margin-left:20px;">Configuration Manager</h2>
+        </div>
+        <div style="float:right;">
+          <span>Redis Status:</span>
+          <span id="status-dev">
+            Dev
+            <span class="status-indicator" id="indicator-dev"></span>
+          </span>
+          <span id="status-qa">
+            QA
+            <span class="status-indicator" id="indicator-qa"></span>
+          </span>
+          <span id="status-rt">
+            RT
+            <span class="status-indicator" id="indicator-rt"></span>
+          </span>
+          <span id="status-uat">
+            UAT
+            <span class="status-indicator" id="indicator-uat"></span>
+          </span>
+          <span id="status-prod">
+            Prod
+            <span class="status-indicator" id="indicator-prod"></span>
+          </span>
+        </div>
+      </div>
+
+      <!-- West pane: placeholder for navigation -->
+      <div data-options="region:'west'" style="width:200px; padding:10px;">
+        <h3>Navigation</h3>
+        <!-- Additional navigation items can be added here -->
+      </div>
+
+      <!-- South pane: footer -->
+      <div data-options="region:'south'" style="height:40px; padding:10px;">
+        <span>Footer information here</span>
+      </div>
+
+      <!-- Center pane: tabbed interface -->
+      <div data-options="region:'center'" style="padding:10px;">
+        <div class="easyui-tabs" style="width:100%; height:100%;">
+          <!-- Redis tab -->
+          <div title="Redis" style="padding:10px; height:100%;">
+            <!-- Controls above grid -->
+            <div style="margin-bottom:10px;">
+              <label for="env-select">Environment:</label>
+              <select id="env-select">
+                {% for env in environments %}
+                <option value="{{ env }}">{{ env.capitalize() }}</option>
+                {% endfor %}
+              </select>
+              &nbsp;&nbsp;
+              <label for="decryptSwitch">Decryption:</label>
+              <input
+                id="decryptSwitch"
+                type="checkbox"
+                class="easyui-switchbutton"
+                data-options="onText:'On',offText:'OFF'"
+              />
+              &nbsp;&nbsp;
+              <button id="load-btn">Load</button>
+              <button id="save-btn">Save</button>
+              <button id="push-btn">Push</button>
+              <button id="discard-btn">Discard Changes</button>
+            </div>
+            <!-- Datagrid for configuration data with an attached toolbar -->
+            <table
+              id="config-grid"
+              class="easyui-datagrid"
+              title="Configuration Data"
+              style="width:100%; height:calc(100% - 50px);"
+              data-options="singleSelect:true, fitColumns:true, toolbar:'#grid-toolbar', onClickRow:onClickRow, onAfterEdit:onAfterEdit"
+            >
+              <thead>
+                <tr>
+                  <th data-options="field:'key',width:100,editor:'text'">Key</th>
+                  <th data-options="field:'value',width:200,editor:'text'">Value</th>
+                </tr>
+              </thead>
+            </table>
+            <!-- Toolbar for the datagrid: Add Row and Remove Row -->
+            <div id="grid-toolbar" style="padding:5px;">
+              <button id="add-row-btn">Add Row</button>
+              <button id="remove-row-btn">Remove Row</button>
+            </div>
+          </div>
+          <!-- Utilities tab: content included from a separate file -->
+          <div title="Utilities" style="padding:10px;">
+            {% include 'utilities.html' %}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Global variables to track current editing and unsaved changes.
+      var currentEditIndex = undefined;
+      var isDirty = false;
+      var originalData = [];
+
+      /**
+       * Begin editing a row in the datagrid.
+       * @param {number} index - Row index to edit.
+       */
+      function beginEditing(index) {
+        $("#config-grid").datagrid("beginEdit", index);
+        currentEditIndex = index;
+      }
+
+      /**
+       * End editing of the current row.
+       * @returns {boolean} True if editing ended successfully.
+       */
+      function endEditing() {
+        if (currentEditIndex === undefined) return true;
+        if ($("#config-grid").datagrid("validateRow", currentEditIndex)) {
+          $("#config-grid").datagrid("endEdit", currentEditIndex);
+          currentEditIndex = undefined;
+          return true;
+        }
+        return false;
+      }
+
+      /**
+       * Event handler: after a row has been edited.
+       * @param {number} index - The row index.
+       * @param {Object} row - The row data.
+       * @param {Object} changes - The changes made.
+       */
+      function onAfterEdit(index, row, changes) {
+        if (Object.keys(changes).length > 0) {
+          // Highlight the row to indicate it has been modified.
+          var rowIndex = $("#config-grid").datagrid("getRowIndex", row);
+          var tr = $("#config-grid")
+            .datagrid("getPanel")
+            .find('tr[datagrid-row-index="' + rowIndex + '"]');
+          tr.addClass("edited-row");
+          isDirty = true;
+        }
+      }
+
+      /**
+       * Event handler: when a row is clicked.
+       * @param {number} index - Row index clicked.
+       * @param {Object} row - The row data.
+       */
+      function onClickRow(index, row) {
+        if (currentEditIndex !== index) {
+          if (endEditing()) {
+            $("#config-grid").datagrid("selectRow", index);
+            beginEditing(index);
+          } else {
+            $("#config-grid").datagrid("selectRow", currentEditIndex);
+          }
+        }
+      }
+
+      /**
+       * Retrieve the encryption flag from the switchbutton.
+       * @returns {string} "decrypt" if the switch is on, otherwise "keep".
+       */
+      function getEncryptionFlag() {
+        return $("#decryptSwitch").is(":checked") ? "decrypt" : "keep";
+      }
+
+      /**
+       * Load configuration data from the server for the selected environment.
+       */
+      function loadData() {
+        var env = $("#env-select").val();
+        var encryption = getEncryptionFlag();
+        $.ajax({
+          url: "/load_config",
+          method: "GET",
+          data: { env: env, encrypted: encryption },
+          success: function (response) {
+            originalData = response.data;
+            $("#config-grid").datagrid("loadData", response.data);
+            isDirty = false;
+          },
+          error: function () {
+            $.messager.alert("Error", "Failed to load data.");
+          },
+        });
+      }
+
+      /**
+       * Save the current grid data to the server.
+       */
+      function saveData() {
+        var env = $("#env-select").val();
+        var encryption = getEncryptionFlag();
+        // End any editing.
+        endEditing();
+        var data = $("#config-grid").datagrid("getData").rows;
+        $.ajax({
+          url: "/save_config",
+          method: "POST",
+          contentType: "application/json",
+          data: JSON.stringify({ env: env, encrypted: encryption, data: data }),
+          success: function (response) {
+            if (response.status === "success") {
+              $.messager.alert("Success", "Data saved successfully.");
+              // Reload data to clear edit highlights.
+              loadData();
+            } else {
+              $.messager.alert("Error", "Failed to save data.");
+            }
+          },
+          error: function () {
+            $.messager.alert("Error", "Failed to save data.");
+          },
+        });
+      }
+
+      /**
+       * Discard unsaved changes by reloading the original data.
+       */
+      function discardChanges() {
+        if (isDirty) {
+          $.messager.confirm("Confirm", "Discard unsaved changes?", function (r) {
+            if (r) {
+              loadData();
+            }
+          });
+        } else {
+          loadData();
+        }
+      }
+
+      /**
+       * Push the current configuration to the server after confirmation.
+       */
+      function pushData() {
+        $.messager.confirm(
+          "Confirm Push",
+          "This will overwrite the existing configuration information in all redis instances. Are you certain you want to push?",
+          function (r) {
+            if (r) {
+              var env = $("#env-select").val();
+              var encryption = getEncryptionFlag();
+              // End any editing.
+              endEditing();
+              var data = $("#config-grid").datagrid("getData").rows;
+              $.ajax({
+                url: "/push",
+                method: "POST",
+                contentType: "application/json",
+                data: JSON.stringify({ env: env, encrypted: encryption, data: data }),
+                success: function (response) {
+                  var msg = "Status: " + response.status + "\nMessage: " + response.message;
+                  $.messager.alert("Push Result", msg);
+                },
+                error: function () {
+                  $.messager.alert("Error", "Failed to perform push operation.");
+                },
+              });
+            }
+          }
+        );
+      }
+
+      $(function () {
+        // Initialize datagrid event bindings.
+        $("#config-grid").datagrid({
+          onClickRow: onClickRow,
+          onAfterEdit: onAfterEdit,
+        });
+
+        // When the environment selection changes, warn about unsaved changes.
+        $("#env-select").change(function () {
+          if (isDirty) {
+            $.messager.confirm(
+              "Confirm",
+              "You have unsaved changes. Do you want to discard them and load new data?",
+              function (r) {
+                if (r) {
+                  loadData();
+                }
+              }
+            );
+          } else {
+            loadData();
+          }
+        });
+
+        // Bind toolbar button actions.
+        $("#load-btn").click(function () {
+          if (isDirty) {
+            $.messager.confirm(
+              "Confirm",
+              "You have unsaved changes. Discard them and reload data?",
+              function (r) {
+                if (r) {
+                  loadData();
+                }
+              }
+            );
+          } else {
+            loadData();
+          }
+        });
+
+        $("#save-btn").click(function () {
+          saveData();
+        });
+
+        $("#push-btn").click(function () {
+          pushData();
+        });
+
+        $("#discard-btn").click(function () {
+          discardChanges();
+        });
+
+        // Bind actions for grid toolbar buttons.
+        $("#add-row-btn").click(function () {
+          endEditing();
+          $("#config-grid").datagrid("appendRow", { key: "", value: "" });
+          var rows = $("#config-grid").datagrid("getRows");
+          var newIndex = rows.length - 1;
+          $("#config-grid").datagrid("selectRow", newIndex);
+          beginEditing(newIndex);
+          isDirty = true;
+        });
+
+        $("#remove-row-btn").click(function () {
+          var row = $("#config-grid").datagrid("getSelected");
+          if (row) {
+            var index = $("#config-grid").datagrid("getRowIndex", row);
+            $("#config-grid").datagrid("deleteRow", index);
+            isDirty = true;
+          } else {
+            $.messager.alert("Warning", "Please select a row to remove.");
+          }
+        });
+
+        // Bind change event for the decryption switch button.
+        $("#decryptSwitch").change(function () {
+          if (isDirty) {
+            $.messager.confirm(
+              "Confirm",
+              "Changing encryption will reload data and discard unsaved changes. Continue?",
+              function (r) {
+                if (r) {
+                  loadData();
+                }
+              }
+            );
+          } else {
+            loadData();
+          }
+        });
+
+        // Function to refresh the Redis status indicators.
+        function refreshStatus() {
+          $.ajax({
+            url: "/redis_status",
+            method: "GET",
+            success: function (statuses) {
+              for (var env in statuses) {
+                var indicator = $("#indicator-" + env);
+                if (statuses[env] === "online") {
+                  indicator.removeClass("offline").addClass("online");
+                } else {
+                  indicator.removeClass("online").addClass("offline");
+                }
+              }
+            },
+            error: function () {
+              console.error("Failed to fetch redis status.");
+            },
+          });
+        }
+
+        // Refresh status immediately and then every 90 seconds.
+        refreshStatus();
+        setInterval(refreshStatus, 90000);
+
+        // Load data for the default selected environment.
+        loadData();
+      });
+    </script>
+  </body>
+</html>
+
+```
