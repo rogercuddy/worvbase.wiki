@@ -1,5 +1,6 @@
 [Flask Example](#flask-example)  
 [Web Interface Example](#web-interface-example)  
+[Proxy Headers Example](#proxy-headers-example)  
 
 
 ## Flask Example
@@ -579,4 +580,84 @@ if __name__ == "__main__":
   </body>
 </html>
 
+```
+
+## Proxy Headers Example
+```python
+from flask import Flask, request, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+class ReverseProxyConfig:
+    def __init__(self, app):
+        self.app = app
+        self.configure_proxy_headers()
+    
+    def configure_proxy_headers(self):
+        # Comprehensive proxy header handling
+        self.app.wsgi_app = ProxyFix(
+            self.app.wsgi_app, 
+            x_for=1,    # X-Forwarded-For
+            x_proto=1,  # X-Forwarded-Proto
+            x_host=1,   # X-Forwarded-Host
+            x_port=1,   # X-Forwarded-Port
+            x_prefix=1  # X-Forwarded-Prefix
+        )
+        
+        # Additional configuration
+        self.app.config.update(
+            SERVER_NAME=None,  # Allows more flexible routing
+            APPLICATION_ROOT='/',  # Base application path
+            PREFERRED_URL_SCHEME='http'  # Default scheme
+        )
+
+    def get_base_url(self):
+        """
+        Flexible base URL determination
+        """
+        # Priority order for determining base URL
+        proxied_prefix = request.headers.get('X-Forwarded-Prefix', '')
+        proxied_host = request.headers.get('X-Forwarded-Host', request.host)
+        proxied_proto = request.headers.get('X-Forwarded-Proto', 'http')
+        
+        return f"{proxied_proto}://{proxied_host}{proxied_prefix}"
+
+def create_app():
+    app = Flask(__name__)
+    ReverseProxyConfig(app)
+    
+    @app.route('/login')
+    def login():
+        # Uses dynamically generated URL
+        base_url = ReverseProxyConfig(app).get_base_url()
+        return f"Login Page. Base URL: {base_url}"
+    
+    return app
+
+app = create_app()
+```
+```javascript
+// Frontend JavaScript approach
+function getBaseURL() {
+    // Dynamically get base URL
+    const baseURL = window.location.origin + 
+                    (window.location.pathname.split('/')[1] ? 
+                     '/' + window.location.pathname.split('/')[1] : 
+                     '');
+    return baseURL;
+}
+
+// Usage in AJAX calls
+fetch(`${getBaseURL()}/api/endpoint`)
+```
+
+```text
+# Apache httpd conf
+<VirtualHost *:80>
+    ProxyPass /sec http://127.0.0.1:5000/
+    ProxyPassReverse /sec http://127.0.0.1:5000/
+    
+    # Important headers
+    RequestHeader set X-Forwarded-Prefix "/sec"
+    RequestHeader set X-Script-Name "/sec"
+</VirtualHost>
 ```
