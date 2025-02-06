@@ -2,7 +2,92 @@
 [Web Interface Example](#web-interface-example)  
 [Proxy Headers Example](#proxy-headers-example)  
 
+```html
+<!-- Redis Tab - Revised Structure -->
+<div title="Redis" style="padding:0;">
+    <!-- Control Bar with All Buttons -->
+    <div class="control-bar" style="padding:10px;background:#f5f5f5;border-bottom:1px solid #ddd">
+        <select id="env" class="easyui-combobox" style="width:100px;">
+            <option value="dev">Dev</option>
+            <option value="qa">QA</option>
+            <option value="uat">UAT</option>
+            <option value="rt">RT</option>
+            <option value="prod">Prod</option>
+        </select>
+
+        <!-- Action Buttons Group -->
+        <div style="display:inline-block;margin-left:15px;">
+            <a class="easyui-linkbutton" iconCls="icon-reload" onclick="loadData()">Load</a>
+            <a class="easyui-linkbutton" iconCls="icon-save" onclick="saveData()">Save</a>
+            <a class="easyui-linkbutton" iconCls="icon-add" onclick="addRow()">Add Row</a>
+            <a class="easyui-linkbutton" iconCls="icon-remove" onclick="removeRow()">Remove Row</a>
+        </div>
+
+        <!-- Status Lights - Right Side -->
+        <div style="float:right;">
+            <span style="margin-right:15px">Status:</span>
+            <template v-for="env in ['dev','qa','uat','rt','prod']">
+                <span style="margin-right:10px">{{env}}</span>
+                <div :id="env+'-status'" class="status-light"></div>
+            </template>
+        </div>
+    </div>
+
+    <!-- Non-scrolling Pane with Fixed Header DataGrid -->
+    <div style="height:calc(100% - 42px);padding:0;overflow:hidden">
+        <table id="dg" class="easyui-datagrid"
+            style="width:100%;height:100%"
+            data-options="
+                rownumbers: true,
+                singleSelect: true,
+                fitColumns: true,
+                scrollbarSize: 8,
+                headerHeight: 30,
+                rowHeight: 25,
+                pagination: false,
+                columns:[[
+                    {field:'key',title:'Key',width:200,halign:'center'},
+                    {field:'value',title:'Value',width:200,halign:'center'}
+                ]]
+            ">
+        </table>
+    </div>
+</div>
+
+<!-- CSS Additions -->
+<style>
+    /* Fixed header styling */
+    .datagrid-header {
+        position: sticky !important;
+        top: 0;
+        z-index: 2;
+        background: white;
+    }
+    
+    /* Scrollable body */
+    .datagrid-body {
+        overflow-y: auto !important;
+        height: calc(100% - 30px) !important;
+    }
+
+    /* Status light colors */
+    .status-light.online { background: #52c41a; }
+    .status-light.offline { background: #ff4d4f; }
+</style>
+```
+
 ```python
+@app.after_request
+def add_headers(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    # Optionally: ETag can be removed or randomized if needed.
+    if "ETag" in response.headers:
+        del response.headers["ETag"]
+    return response
+
+# less aggressive
 @app.after_request
 def add_headers(response: Response) -> Response:
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
