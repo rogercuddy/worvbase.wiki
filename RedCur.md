@@ -2,6 +2,14 @@
 [Web Interface Example](#web-interface-example)  
 [Proxy Headers Example](#proxy-headers-example)  
 
+```python
+@app.after_request
+def add_headers(response: Response) -> Response:
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+```
 
 ## Scroll2
 ```html
