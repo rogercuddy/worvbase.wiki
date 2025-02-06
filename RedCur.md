@@ -3,6 +3,112 @@
 [Proxy Headers Example](#proxy-headers-example)  
 
 
+## Scroll2
+```html
+<!-- Redis Tab Pane -->
+<div title="Redis" style="padding:0;overflow: hidden;">  <!-- Prevent pane scrolling -->
+    <div class="control-bar">
+        <!-- Environment Dropdown -->
+        <select id="env" class="easyui-combobox" style="width:100px;">
+            <option value="dev">Dev</option>
+            <option value="qa">QA</option>
+            <option value="uat">UAT</option>
+            <option value="rt">RT</option>
+            <option value="prod">Prod</option>
+        </select>
+        
+        <!-- Load/Save Buttons -->
+        <a class="easyui-linkbutton" iconCls="icon-reload" onclick="loadData()">Load</a>
+        <a class="easyui-linkbutton" iconCls="icon-save" onclick="saveData()">Save</a>
+
+        <!-- Status Indicators -->
+        <div style="float:right;">
+            <span v-for="env in ['dev','qa','uat','rt','prod']">
+                {{env}} <div :id="env+'-status'" class="status-light"></div>
+            </span>
+        </div>
+    </div>
+
+    <!-- Scrollable DataGrid Container -->
+    <div style="height: calc(100% - 42px);overflow-y: auto;">  <!-- Scrollable container -->
+        <table id="dg" class="easyui-datagrid" 
+            style="width:100%;height:auto;"  <!-- Height set to auto -->
+            data-options="
+                toolbar: '#tb',  <!-- Attach toolbar -->
+                rownumbers: true,
+                singleSelect: true,
+                pagination: false,
+                fitColumns: true,
+                nowrap: false,  <!-- Allow text wrapping -->
+                scrollOnSelect: false  <!-- Prevent scroll jump on row selection -->
+            ">
+            <thead>
+                <tr>
+                    <th data-options="field:'key',width:200,editor:'text'">Key</th>
+                    <th data-options="field:'value',width:200,editor:'text'">Value</th>
+                </tr>
+            </thead>
+        </table>
+    </div>
+    
+    <!-- DataGrid Toolbar -->
+    <div id="tb">
+        <a class="easyui-linkbutton" iconCls="icon-add" plain="true" onclick="addRow()">Add Row</a>
+        <a class="easyui-linkbutton" iconCls="icon-remove" plain="true" onclick="removeRow()">Remove Row</a>
+    </div>
+</div>
+
+<!-- Add this CSS for scrollable datagrid -->
+<style>
+    .datagrid-body {
+        overflow-y: auto !important;  /* Make datagrid body scrollable */
+    }
+    .datagrid-view {
+        overflow: visible !important;  /* Ensure headers stay fixed */
+    }
+</style>
+
+```
+
+## Scroll the grid
+```html
+<!-- In your Redis tab section -->
+<div title="Redis" style="padding:0;overflow: hidden;">  <!-- Add overflow:hidden to parent -->
+    <div class="control-bar">
+        <!-- ... existing control bar code ... -->
+    </div>
+
+    <!-- Modify datagrid container -->
+    <div style="height: calc(100% - 42px);overflow-y: auto;">  <!-- Add scroll container -->
+        <table id="dg" class="easyui-datagrid" 
+            style="width:100%;height:auto;"  <!-- Change height to auto -->
+            data-options="
+                toolbar: '#tb',
+                rownumbers: true,
+                singleSelect: true,
+                pagination: false,
+                fitColumns: true,
+                nowrap: false,  <!-- Add this for column text wrapping -->
+                scrollOnSelect: false  <!-- Prevent scroll jump on row selection -->
+            ">
+            <!-- ... existing datagrid code ... -->
+        </table>
+    </div>
+    
+    <!-- ... existing toolbar code ... -->
+</div>
+
+<!-- Add this CSS -->
+<style>
+    .datagrid-body {
+        overflow-y: auto !important;
+    }
+    .datagrid-view {
+        overflow: visible !important;
+    }
+</style>
+```
+
 ## Flask Example
 ```python
 """Flask application for managing configuration data using fakeredis.
