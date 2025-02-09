@@ -3,6 +3,114 @@
 [Proxy Headers Example](#proxy-headers-example)  
 
 ```html
+<body class="easyui-layout">
+    <!-- Center Layout (DataGrid) -->
+    <div data-options="region:'center'">
+        <table id="dg" class="easyui-datagrid" style="width:100%;height:100%"
+               data-options="
+                   url: 'data.json',
+                   method: 'get',
+                   columns: [[
+                       {field:'id',title:'ID'},
+                       {field:'name',title:'Name',editor:'text'},
+                       {field:'price',title:'Price',editor:'numberbox'}
+                   ]],
+                   toolbar: [{
+                       text: 'Add',
+                       iconCls: 'icon-add',
+                       handler: function(){ /* Add row logic */ }
+                   }],
+                   onAfterEdit: logEdit,
+                   onBeforeDelete: logDelete
+               ">
+        </table>
+    </div>
+
+    <!-- East Layout (Change Log) -->
+    <div data-options="region:'east', split:true" title="Change Log" style="width:250px;padding:10px;">
+        <div id="changeLog" style="overflow-y:auto;height:100%"></div>
+    </div>
+</body>
+
+<script>
+function logChange(type, row) {
+    const timestamp = new Date().toLocaleTimeString();
+    const rowData = JSON.stringify(row, null, 2);
+    
+    const entry = $('<div>')
+        .addClass(type === 'removed' ? 'removed-entry' : 'edited-entry')
+        .html(`
+            <strong>[${timestamp}] ${type.toUpperCase()}:</strong>
+            <pre>${rowData}</pre>
+            <hr>
+        `);
+    
+    $('#changeLog').prepend(entry);
+}
+
+function logEdit(index, row) {
+    logChange('edited', row);
+}
+
+function logDelete(index, row) {
+    logChange('removed', row);
+    return true; // Proceed with deletion
+}
+
+$(document).ready(function() {
+    // Initialize DataGrid editors
+    $('#dg').datagrid({
+        onDelete: function(index, row) {
+            // If using delete button implementation
+            logChange('removed', row);
+        }
+    });
+});
+</script>
+
+<style>
+.removed-entry { color: #ff4444; padding: 5px; }
+.edited-entry { color: #44aaff; padding: 5px; }
+#changeLog pre { 
+    background: #f5f5f5; 
+    padding: 5px;
+    margin: 5px 0;
+}
+</style>
+```
+
+```html
+{
+    text: 'Delete',
+    iconCls: 'icon-remove',
+    handler: function() {
+        const row = $('#dg').datagrid('getSelected');
+        if (row) {
+            $('#dg').datagrid('deleteRow', row.index);
+        }
+    }
+}
+
+{
+    text: 'Edit',
+    iconCls: 'icon-edit',
+    handler: function() {
+        const row = $('#dg').datagrid('getSelected');
+        if (row) {
+            $('#dg').datagrid('beginEdit', row.index);
+        }
+    }
+},
+{
+    text: 'Save',
+    iconCls: 'icon-save',
+    handler: function() {
+        $('#dg').datagrid('endEdit');
+    }
+}
+```
+
+```html
 <!-- Redis Tab - Revised Structure -->
 <div title="Redis" style="padding:0;">
     <!-- Control Bar with All Buttons -->
