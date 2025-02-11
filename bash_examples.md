@@ -1,7 +1,13 @@
 
+
 [Keep Alive Aliases](#keep-alive-aliases)  
 [Vim force syntax](#vim-force-syntax-highlighting)  
 
+## Change owner mass
+```bash
+find . -maxdepth 1 -type d | awk -F/ '{print tolower($NF)}' | grep -E '^(zk|nbk)' | while read -r dir; do username=$(echo "$dir" | cut -c1-7); echo "chown $username \"$dir\""; done
+
+```
 
 ## Keep alive aliases
 ```bash
