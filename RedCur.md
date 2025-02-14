@@ -2,6 +2,111 @@
 [Web Interface Example](#web-interface-example)  
 [Proxy Headers Example](#proxy-headers-example)  
 
+````html````
+<body class="easyui-layout">
+    <!-- Center Layout (DataGrid) -->
+    <div data-options="region:'center'">
+        <table id="dg" class="easyui-datagrid" style="width:100%;height:100%"
+               data-options="
+                   url: 'data.json',
+                   method: 'get',
+                   columns: [[
+                       {field:'id',title:'ID'},
+                       {field:'name',title:'Name',editor:'text'},
+                       {field:'price',title:'Price',editor:'numberbox'}
+                   ]],
+                   toolbar: [{
+                       text: 'Add',
+                       iconCls: 'icon-add',
+                       handler: addRow  // Updated add handler
+                   }],
+                   onAfterEdit: logEdit,
+                   onBeforeDelete: logDelete
+               ">
+        </table>
+    </div>
+
+    <!-- East Layout (Change Log) -->
+    <div data-options="region:'east', split:true" title="Change Log" style="width:250px;padding:10px;">
+        <div id="changeLog" style="overflow-y:auto;height:100%"></div>
+    </div>
+</body>
+
+<script>
+// Modified logChange function to handle additions
+function logChange(type, row) {
+    const timestamp = new Date().toLocaleTimeString();
+    const rowData = JSON.stringify(row, null, 2);
+    
+    const entry = $('<div>')
+        .addClass(`${type}-entry`)
+        .html(`
+            <strong>[${timestamp}] ${type.toUpperCase()}:</strong>
+            <pre>${rowData}</pre>
+            <hr>
+        `);
+    
+    $('#changeLog').prepend(entry);
+}
+
+// New add row function with new row marker
+function addRow() {
+    $('#dg').datagrid('appendRow', { 
+        __isNew__: true  // Flag to identify new rows
+    });
+    const index = $('#dg').datagrid('getRows').length - 1;
+    $('#dg').datagrid('beginEdit', index);
+}
+
+// Modified edit handler to detect new rows
+function logEdit(index, row) {
+    if (row.__isNew__) {
+        delete row.__isNew__;  // Remove temporary marker
+        logChange('added', row);
+    } else {
+        logChange('edited', row);
+    }
+}
+
+// Existing delete handler remains the same
+function logDelete(index, row) {
+    logChange('removed', row);
+    return true;
+}
+
+$(document).ready(function() {
+    // Initialize DataGrid with save/cancel buttons
+    $('#dg').datagrid({
+        toolbar: [{
+            text: 'Save',
+            iconCls: 'icon-save',
+            handler: function() {
+                $('#dg').datagrid('endEdit');
+            }
+        }, {
+            text: 'Cancel',
+            iconCls: 'icon-undo',
+            handler: function() {
+                $('#dg').datagrid('cancelEdit');
+            }
+        }]
+    });
+});
+</script>
+
+<style>
+/* Added style for new entries */
+.removed-entry { color: #ff4444; padding: 5px; }
+.edited-entry  { color: #44aaff; padding: 5px; }
+.added-entry   { color: #44aa44; padding: 5px; }
+#changeLog pre { 
+    background: #f5f5f5; 
+    padding: 5px;
+    margin: 5px 0;
+}
+</style>
+```
+
 ```html
 <body class="easyui-layout">
     <!-- Center Layout (DataGrid) -->
