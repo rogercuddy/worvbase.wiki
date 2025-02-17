@@ -314,7 +314,7 @@ Below is a Mermaid diagram that visually represents the entire release process. 
 ```mermaid
 flowchart TD
     A[Start Release Script]
-    B[Check for running instance (lock file)]
+    B[Check for running instance]
     C{Instance running?}
     D[Exit Release Script]
     E[Create lock file]
