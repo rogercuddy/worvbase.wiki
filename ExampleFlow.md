@@ -308,67 +308,8 @@ After the file operations, generate a detailed report that includes:
 ---
 
 ## 11. Flow Diagram
+Attached
 
-Below is a Mermaid diagram that visually represents the entire release process. Paste this code into a Mermaid-enabled environment to view the diagram:
-
-```mermaid
-flowchart TD
-    A[Start Release Script]
-    B[Check for running instance]
-    C{Instance running?}
-    D[Exit Release Script]
-    E[Create lock file]
-    F[Read ENVIROMENT variable]
-    G[Map environment to branch (e.g., "prod" → "prod-release")]
-    H[Prepare staging directories<br/>(repo, backups, logs)]
-    I[Clone/Update repository in staging area]
-    J[Checkout target branch]
-    K[Compare commit IDs]
-    L{Changes detected?}
-    M[Log "No changes", exit]
-    N[Determine diff list<br/>(added, modified, deleted, renamed)]
-    O[Process each file from diff]
-    P[For Added files:<br/>- [Optional] Backup if exists<br/>- Copy new file<br/>- Log addition]
-    Q[For Modified files:<br/>- Backup current live file<br/>- Copy new file<br/>- Capture diff<br/>- Log change with diff]
-    R[For Deleted files:<br/>- Backup current live file<br/>- Delete file<br/>- Log deletion]
-    S[For Renamed files:<br/>- Backup & delete old file<br/>- Copy new file<br/>- (Optional) Capture diff<br/>- Log rename]
-    T[Process execution-only files<br/>(Execute from staging area)]
-    U[Post-deployment:<br/>Scan live system for shebang<br/>Set executable permissions]
-    V[Generate detailed release report<br/>(Include diffs for modifications)]
-    W[Remove lock file]
-    X[Exit Release Script Successfully]
-    Y{Error detected during operations?}
-    Z[Execute rollback:<br/>Restore backups]
-
-    A --> B
-    B --> C
-    C -- Yes --> D
-    C -- No --> E
-    E --> F
-    F --> G
-    G --> H
-    H --> I
-    I --> J
-    J --> K
-    K --> L
-    L -- No --> M
-    L -- Yes --> N
-    N --> O
-    O -- File is "Added" --> P
-    O -- File is "Modified" --> Q
-    O -- File is "Deleted" --> R
-    O -- File is "Renamed" --> S
-    P --> Y
-    Q --> Y
-    R --> Y
-    S --> Y
-    Y -- Yes --> Z
-    Y -- No --> T
-    T --> U
-    U --> V
-    V --> W
-    W --> X
-```
 
 ---
 
