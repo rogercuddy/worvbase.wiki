@@ -18,7 +18,7 @@ validate_line() {
     [[ -z "$line" || "$line" =~ ^# ]] && return 0
 
     # Basic structure check
-    if ! [[ "$line" =~ ^(([a-zA-Z0-9-]+=([^ "]|"[^"]*")*)+ +)?(ssh-rsa|ssh-dss|ssh-ed25519|ecdsa-sha2-nistp[0-9]+) +[A-Za-z0-9+/]+=*( +[^ ]+)?$ ]]; then
+    if ! [[ "$line" =~ ^(([a-zA-Z0-9-]+=([^ "]|"[^"]*"))*[[:space:]]+)?(ssh-rsa|ssh-dss|ssh-ed25519|ecdsa-sha2-nistp[0-9]+)[[:space:]]+[A-Za-z0-9+/]+=*([[:space:]]+[^[:space:]]+)?$ ]]; then
         echo "Line $line_num: Invalid key format"
         errors=$((errors + 1))
     fi
