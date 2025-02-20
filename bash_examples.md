@@ -1,9 +1,99 @@
-
-
+[Syntax Check AF](#syntax-check-af)  
+[Aliases](#aliases)  
 [Keep Alive Aliases](#keep-alive-aliases)  
 [Vim force syntax](#vim-force-syntax-highlighting)  
 
-## Change owner mass
+
+## Syntax Check AF
+```bash
+#!/bin/bash
+
+validate_authorized_keys() {
+    local file="$1"
+    
+    # Check file readability
+    if [[ ! -r "$file" ]]; then
+        echo "Error: Cannot read file $file"
+        return 1
+    fi
+
+    # Regex patterns for authorized_keys validation
+    local key_patterns=(
+        # Basic SSH key patterns
+        '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp256|ssh-dss|ssh-ecdsa)'
+        # Base64 key validation
+        '[A-Za-z0-9+/]+={0,2}$'
+    )
+
+    # Known valid options
+    local valid_options=(
+        "command="
+        "from="
+        "environment="
+        "no-port-forwarding"
+        "no-X11-forwarding"
+        "no-agent-forwarding"
+        "no-pty"
+        "permitopen="
+        "tunnel="
+    )
+
+    # Detailed line parsing and validation
+    while IFS= read -r line; do
+        # Skip empty lines and comments
+        [[ -z "$line" || "$line" =~ ^\s*# ]] && continue
+
+        # Validate key components
+        local valid_line=0
+        for pattern in "${key_patterns[@]}"; do
+            if [[ "$line" =~ $pattern ]]; then
+                valid_line=1
+                break
+            fi
+        done
+
+        # Check for invalid characters or suspicious patterns
+        if [[ "$line" =~ [\(\)\{\}\;\&\|\`] ]]; then
+            echo "WARNING: Potential shell injection in line: $line"
+        fi
+
+        # Validate options
+        for option in "${valid_options[@]}"; do
+            if [[ "$line" =~ $option ]]; then
+                # Additional checks for specific options
+                case "$option" in
+                    "from=")
+                        # Validate from= with wildcard support
+                        if ! [[ "$line" =~ from=(\*|\?|[0-9\.]+) ]]; then
+                            echo "Invalid 'from=' specification: $line"
+                        fi
+                        ;;
+                    "command=")
+                        # Basic command validation
+                        if [[ "$line" =~ command=[[:space:]]*[\'\"]\; ]]; then
+                            echo "Potential shell injection in command: $line"
+                        fi
+                        ;;
+                esac
+            fi
+        done
+
+        # Final validation status
+        if [[ $valid_line -eq 0 ]]; then
+            echo "INVALID KEY LINE: $line"
+        fi
+    done < "$file"
+}
+
+# Process multiple files
+for file in "$@"; do
+    echo "Validating $file:"
+    validate_authorized_keys "$file"
+done
+```
+
+## Aliases
+- Change owner mass
 ```bash
 find . -maxdepth 1 -type d | awk -F/ '{print tolower($NF)}' | grep -E '^(zk|nbk)' | while read -r dir; do username=$(echo "$dir" | cut -c1-7); echo "chown $username \"$dir\""; done
 
