@@ -64,7 +64,7 @@ validate_authorized_keys() {
                 case "$option" in
                   "from=")
                         # Updated regex to handle ? wildcard along with * and IP patterns
-                        if ! [[ "$line" =~ from=(\*|\?|[0-9\.]+|[0-9\.\*\?]+) ]]; then
+                        if ! [[ "$line" =~ from=((\*)|(\*|\?|[0-9\.]+|[0-9\.\*\?]+)) ]]; then
                             echo "Invalid 'from=' specification: $line"
                         fi
                         ;;
