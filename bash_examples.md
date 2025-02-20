@@ -9,184 +9,181 @@
 #!/bin/bash
 
 # Script to validate authorized_keys files
-# Usage: ./validate_authorized_keys.sh <path_to_authorized_keys_file>
+# Checks syntax for from=, command=, and SSH key entries
+# Supports ? and * wildcards in from= patterns
+# Supports multiple comma-separated patterns in from=
 
-# Exit codes:
-# 0 - Validation successful
-# 1 - Validation failed
-# 2 - File not found or invalid arguments
-
-# Check if file is provided
 if [ $# -ne 1 ]; then
     echo "Usage: $0 <authorized_keys_file>"
-    exit 2
+    exit 1
 fi
 
-KEY_FILE="$1"
+INPUT_FILE="$1"
 
-# Check if file exists and is readable
-if [ ! -f "$KEY_FILE" ] || [ ! -r "$KEY_FILE" ]; then
-    echo "Error: File '$KEY_FILE' not found or not readable"
-    exit 2
+# Check if file exists
+if [ ! -f "$INPUT_FILE" ]; then
+    echo "Error: File '$INPUT_FILE' not found"
+    exit 1
 fi
 
 # Initialize error counter
-error_count=0
-line_number=0
+ERROR_COUNT=0
+LINE_NUMBER=0
 
-# Function to validate from= patterns
-validate_from_pattern() {
+# Regular expressions for validation
+# Valid SSH key types (simplified for common types)
+KEY_TYPE_REGEX="(ssh-rsa|ssh-dss|ecdsa-sha2-nistp[0-9]+|ssh-ed25519)"
+
+# Valid base64 key pattern (simplified)
+BASE64_REGEX="[A-Za-z0-9+/=]+"
+
+# Function to validate a single from pattern
+validate_single_from_pattern() {
     local pattern="$1"
-    local line_num="$2"
     
-    # Check if pattern is properly quoted
-    if [[ ! "$pattern" =~ ^\".*\"$ ]]; then
-        echo "Line $line_num: from= pattern must be double-quoted"
+    # Check for valid characters (allowing * and ? wildcards)
+    if echo "$pattern" | grep -qE '[^A-Za-z0-9.:*?\- ]'; then
         return 1
     fi
+    return 0
+}
 
-    # Remove quotes for pattern validation
-    pattern=${pattern#\"}
-    pattern=${pattern%\"}
-
-    # Split patterns by comma
-    IFS=',' read -ra patterns <<< "$pattern"
-    for p in "${patterns[@]}"; do
-        # Skip empty patterns
-        [ -z "$p" ] && continue
-
-        # Handle negation (! prefix)
-        if [[ "$p" =~ ^! ]]; then
-            p=${p#!}
+# Function to validate from= patterns (handles multiple comma-separated patterns)
+validate_from_pattern() {
+    local patterns="$1"
+    local valid=true
+    
+    # Remove quotes if present
+    patterns=$(echo "$patterns" | sed 's/^"//;s/"$//')
+    
+    # Split patterns by comma and validate each
+    IFS=',' read -ra pattern_array <<< "$patterns"
+    for pattern in "${pattern_array[@]}"; do
+        # Trim whitespace
+        pattern=$(echo "$pattern" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        
+        if [ -z "$pattern" ]; then
+            echo "Empty pattern found in from= list"
+            valid=false
+            continue
         fi
-
-        # Check for valid pattern format
-        # Allow:
-        # - Hostnames (letters, numbers, dots, hyphens)
-        # - IPs (IPv4 and IPv6)
-        # - CIDR notation
-        # - Wildcards (* and ?)
         
-        # Remove valid characters and check what's left
-        clean_pattern=$(echo "$p" | sed 's/[a-zA-Z0-9.-]//g' | \
-                       sed 's/[0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,3\}//g' | \
-                       sed 's/[0-9a-fA-F:]\+//g' | \
-                       sed 's/\/[0-9]\{1,2\}//g' | \
-                       sed 's/[?*]//g')
-        
-        if [ -n "$clean_pattern" ]; then
-            echo "Line $line_num: Invalid characters in from= pattern: '$p'"
-            return 1
+        if ! validate_single_from_pattern "$pattern"; then
+            echo "Invalid from= pattern: '$pattern'"
+            valid=false
         fi
     done
     
-    return 0
+    if $valid; then
+        return 0
+    else
+        return 1
+    fi
 }
 
-# Function to validate command=
+# Function to validate command= pattern
 validate_command() {
-    local cmd="$1"
-    local line_num="$2"
+    local command="$1"
+    # Remove quotes if present
+    command=$(echo "$command" | sed 's/^"//;s/"$//')
     
-    # Check if command is properly quoted
-    if [[ ! "$cmd" =~ ^\".*\"$ ]]; then
-        echo "Line $line_num: command= must be double-quoted"
+    # Check for empty command
+    if [ -z "$command" ]; then
         return 1
     fi
-
-    # Remove quotes and check if command is non-empty
-    cmd=${cmd#\"}
-    cmd=${cmd%\"}
-    
-    if [ -z "$cmd" ]; then
-        echo "Line $line_num: command= cannot be empty"
-        return 1
-    fi
-    
     return 0
 }
 
-# Function to validate SSH key
-validate_ssh_key() {
-    local key_type="$1"
-    local key="$2"
-    local line_num="$3"
-    
-    # Validate key type
-    if ! [[ "$key_type" =~ ^(ssh-rsa|ssh-dss|ecdsa-sha2-nistp[0-9]+|ssh-ed25519)$ ]]; then
-        echo "Line $line_num: Invalid key type: '$key_type'"
-        return 1
-    fi
-
-    # Basic base64 validation for the key
-    if ! echo "$key" | grep -qE '^[A-Za-z0-9+/=]+$'; then
-        echo "Line $line_num: Invalid key format (not base64)"
-        return 1
-    fi
-    
-    return 0
-}
-
-# Process the file line by line
+# Process file line by line
 while IFS= read -r line || [ -n "$line" ]; do
-    ((line_number++))
+    ((LINE_NUMBER++))
     
     # Skip empty lines and comments
-    if [[ -z "$line" ]] || [[ "$line" =~ ^[[:space:]]*# ]]; then
+    if [ -z "$line" ] || [[ "$line" =~ ^[[:space:]]*# ]]; then
         continue
     fi
 
-    # Check for from= option
-    if ! [[ "$line" =~ from=\"[^\"]*\" ]]; then
-        echo "Line $line_number: Missing or invalid from= option"
-        ((error_count++))
-        continue
-    fi
-    from_option=$(echo "$line" | grep -oE 'from="[^"]*"')
+    # Initialize flags for required components
+    has_from=false
+    has_command=false
+    has_key=false
+    line_valid=true
 
-    # Check for command= option
-    if ! [[ "$line" =~ command=\"[^\"]*\" ]]; then
-        echo "Line $line_number: Missing or invalid command= option"
-        ((error_count++))
-        continue
-    fi
-    command_option=$(echo "$line" | grep -oE 'command="[^"]*"')
-
-    # Validate from= pattern
-    if ! validate_from_pattern "$from_option" "$line_number"; then
-        ((error_count++))
-    fi
-
-    # Validate command=
-    if ! validate_command "$command_option" "$line_number"; then
-        ((error_count++))
-    fi
-
-    # Extract key type and key (after options)
-    # Remove all options before the key type
-    key_part=$(echo "$line" | sed 's/.*\(ssh-rsa\|ssh-dss\|ecdsa-sha2-nistp[0-9]\+\|ssh-ed25519\) /\1 /')
-    key_type=$(echo "$key_part" | awk '{print $1}')
-    key=$(echo "$key_part" | awk '{print $2}')
-
-    if [ -z "$key_type" ] || [ -z "$key" ]; then
-        echo "Line $line_number: Missing or invalid SSH key"
-        ((error_count++))
-        continue
+    # Check if line contains from=
+    if [[ "$line" =~ from= ]]; then
+        # Extract from pattern (handles quoted and unquoted values)
+        from_pattern=$(echo "$line" | sed -n 's/.*from=\("\([^"]*\)"\|\([^",][^,]*\)\).*/\2\3/p')
+        if [ -n "$from_pattern" ]; then
+            if ! validate_from_pattern "$from_pattern"; then
+                echo "Line $LINE_NUMBER: Invalid from= pattern(s)"
+                line_valid=false
+            else
+                has_from=true
+            fi
+        else
+            echo "Line $LINE_NUMBER: Empty from= pattern"
+            line_valid=false
+        fi
+    else
+        echo "Line $LINE_NUMBER: Missing required from= option"
+        line_valid=false
     fi
 
-    # Validate SSH key
-    if ! validate_ssh_key "$key_type" "$key" "$line_number"; then
-        ((error_count++))
+    # Check if line contains command=
+    if [[ "$line" =~ command= ]]; then
+        # Extract command (handles quoted and unquoted values)
+        command_value=$(echo "$line" | sed -n 's/.*command=\("\([^"]*\)"\|\([^",][^,]*\)\).*/\2\3/p')
+        if [ -n "$command_value" ]; then
+            if ! validate_command "$command_value"; then
+                echo "Line $LINE_NUMBER: Invalid command= value: '$command_value'"
+                line_valid=false
+            else
+                has_command=true
+            fi
+        else
+            echo "Line $LINE_NUMBER: Empty command= value"
+            line_valid=false
+        fi
+    else
+        echo "Line $LINE_NUMBER: Missing required command= option"
+        line_valid=false
     fi
 
-done < "$KEY_FILE"
+    # Check for valid SSH key
+    if [[ "$line" =~ ^[[:space:]]*(from=.*)?[[:space:]]*(command=.*)?[[:space:]]*(${KEY_TYPE_REGEX})[[:space:]]+(${BASE64_REGEX}) ]]; then
+        key_type="${BASH_REMATCH[3]}"
+        key_value="${BASH_REMATCH[4]}"
+        
+        # Basic key validation
+        if [ -n "$key_type" ] && [ -n "$key_value" ]; then
+            has_key=true
+        else
+            echo "Line $LINE_NUMBER: Invalid SSH key format"
+            line_valid=false
+        fi
+    else
+        echo "Line $LINE_NUMBER: Missing or invalid SSH key"
+        line_valid=false
+    fi
 
-# Print results
-if [ $error_count -eq 0 ]; then
-    echo "Validation successful: No errors found in $KEY_FILE"
+    # Check if all required components are present
+    if ! $has_from || ! $has_command || ! $has_key || ! $line_valid; then
+        ((ERROR_COUNT++))
+    fi
+
+done < "$INPUT_FILE"
+
+# Print summary
+echo "----------------------------------------"
+echo "Validation complete for: $INPUT_FILE"
+echo "Total lines processed: $LINE_NUMBER"
+echo "Lines with errors: $ERROR_COUNT"
+
+if [ $ERROR_COUNT -eq 0 ]; then
+    echo "All entries appear to be valid"
     exit 0
 else
-    echo "Validation failed: Found $error_count error(s) in $KEY_FILE"
+    echo "Found $ERROR_COUNT invalid entries"
     exit 1
 fi
 ```
