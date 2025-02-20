@@ -34,7 +34,12 @@ validate_line() {
             from_pattern=$(echo "$line" | sed -n 's/.*from="\([^"]*\)".*/\1/p')
             IFS=',' read -ra patterns <<< "$from_pattern"
             for pattern in "${patterns[@]}"; do
-                if ! [[ "$pattern" =~ ^[a-zA-Z0-9.*?_-]+$ ]]; then
+                # Allow single * and ? as valid patterns
+                if [[ "$pattern" == "*" || "$pattern" == "?" ]]; then
+                    continue
+                fi
+                # Check for valid hostname patterns including wildcards
+                if ! [[ "$pattern" =~ ^[a-zA-Z0-9.*?_/-]+$ ]]; then
                     echo "Line $line_num: Invalid hostname pattern in from= option: $pattern"
                     errors=$((errors + 1))
                 fi
