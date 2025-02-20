@@ -62,9 +62,9 @@ validate_authorized_keys() {
             if [[ "$line" =~ $option ]]; then
                 # Additional checks for specific options
                 case "$option" in
-                    "from=")
-                        # Validate from= with wildcard support
-                        if ! [[ "$line" =~ from=(\*|\?|[0-9\.]+) ]]; then
+                  "from=")
+                        # Updated regex to handle ? wildcard along with * and IP patterns
+                        if ! [[ "$line" =~ from=(\*|\?|[0-9\.]+|[0-9\.\*\?]+) ]]; then
                             echo "Invalid 'from=' specification: $line"
                         fi
                         ;;
@@ -167,29 +167,29 @@ or
 # vim: set filetype=bash
 ```
 
-2. Direct Vim Command (while in Vim):
+- Direct Vim Command (while in Vim):
 ```vim
 :set syntax=bash
 ```
 
-3. In .vimrc for global settings:
+- In .vimrc for global settings:
 ```vim
 " Force bash syntax for specific file patterns
 autocmd BufRead,BufNewFile *.sh set syntax=bash
 autocmd BufRead,BufNewFile *bashrc* set syntax=bash
 ```
 
-4. Shebang Alternative:
+- Shebang Alternative:
 ```bash
 #!/usr/bin/env bash
 ```
 
-5. Manual Filetype Setting:
+- Manual Filetype Setting:
 ```vim
 :set filetype=bash
 ```
 
-6. Comprehensive .vimrc Configuration:
+- Comprehensive .vimrc Configuration:
 ```vim
 " Intelligent bash syntax detection
 augroup filetypedetect
@@ -208,7 +208,7 @@ Pro Tips:
 ## Tee inside script
 Yes, it is possible to redirect output to both a file and the console from within a bash shell script. There are several ways to achieve this:
 
-1. Using `tee` command:
+- Using `tee` command:
 ```bash
 #!/bin/bash
 
@@ -219,7 +219,7 @@ command_output | tee logfile.log
 command_output 2>&1 | tee logfile.log
 ```
 
-2. Using exec to redirect all script output:
+- Using exec to redirect all script output:
 ```bash
 #!/bin/bash
 
@@ -231,7 +231,7 @@ exec 2>&1  # Redirect stderr as well
 echo "This will go to both console and log file"
 ```
 
-3. Function wrapper approach:
+- Function wrapper approach:
 ```bash
 #!/bin/bash
 
