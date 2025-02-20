@@ -8,89 +8,88 @@
 ```bash
 #!/bin/bash
 
-validate_authorized_keys() {
-    local file="$1"
-    
-    # Check file readability
-    if [[ ! -r "$file" ]]; then
-        echo "Error: Cannot read file $file"
-        return 1
+# Function to validate a single authorized_keys line
+validate_line() {
+    local line="$1"
+    local line_num="$2"
+    local errors=0
+
+    # Skip empty lines and comments
+    [[ -z "$line" || "$line" =~ ^# ]] && return 0
+
+    # Basic structure check
+    if ! [[ "$line" =~ ^(([a-zA-Z0-9-]+=([^ "]|"[^"]*")*)+ +)?(ssh-rsa|ssh-dss|ssh-ed25519|ecdsa-sha2-nistp[0-9]+) +[A-Za-z0-9+/]+=*( +[^ ]+)?$ ]]; then
+        echo "Line $line_num: Invalid key format"
+        errors=$((errors + 1))
     fi
 
-    # Regex patterns for authorized_keys validation
-    local key_patterns=(
-        # Basic SSH key patterns
-        '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp256|ssh-dss|ssh-ecdsa)'
-        # Base64 key validation
-        '[A-Za-z0-9+/]+={0,2}$'
-    )
-
-    # Known valid options
-    local valid_options=(
-        "command="
-        "from="
-        "environment="
-        "no-port-forwarding"
-        "no-X11-forwarding"
-        "no-agent-forwarding"
-        "no-pty"
-        "permitopen="
-        "tunnel="
-    )
-
-    # Detailed line parsing and validation
-    while IFS= read -r line; do
-        # Skip empty lines and comments
-        [[ -z "$line" || "$line" =~ ^\s*# ]] && continue
-
-        # Validate key components
-        local valid_line=0
-        for pattern in "${key_patterns[@]}"; do
-            if [[ "$line" =~ $pattern ]]; then
-                valid_line=1
-                break
-            fi
-        done
-
-        # Check for invalid characters or suspicious patterns
-        if [[ "$line" =~ [\(\)\{\}\;\&\|\`] ]]; then
-            echo "WARNING: Potential shell injection in line: $line"
+    # Check for from= option syntax
+    if [[ "$line" =~ from= ]]; then
+        if ! [[ "$line" =~ from=\"([^\"]+)\" ]]; then
+            echo "Line $line_num: Invalid from= syntax"
+            errors=$((errors + 1))
+        else
+            # Extract from= pattern and validate hostname patterns
+            local from_pattern
+            from_pattern=$(echo "$line" | sed -n 's/.*from="\([^"]*\)".*/\1/p')
+            IFS=',' read -ra patterns <<< "$from_pattern"
+            for pattern in "${patterns[@]}"; do
+                if ! [[ "$pattern" =~ ^[a-zA-Z0-9.*?_-]+$ ]]; then
+                    echo "Line $line_num: Invalid hostname pattern in from= option: $pattern"
+                    errors=$((errors + 1))
+                fi
+            done
         fi
+    fi
 
-        # Validate options
-        for option in "${valid_options[@]}"; do
-            if [[ "$line" =~ $option ]]; then
-                # Additional checks for specific options
-                case "$option" in
-                  "from=")
-                        # Explicitly check for single * or other patterns
-                        if ! [[ "$line" =~ from=((\*)|(\*|\?|[0-9\.]+|[0-9\.\*\?]+)) ]] && 
-                           ! [[ "$line" =~ from=\* ]]; then
-                            echo "Invalid 'from=' specification: $line"
-                        fi
-                        ;;
-                    "command=")
-                        # Basic command validation
-                        if [[ "$line" =~ command=[[:space:]]*[\'\"]\; ]]; then
-                            echo "Potential shell injection in command: $line"
-                        fi
-                        ;;
-                esac
-            fi
-        done
-
-        # Final validation status
-        if [[ $valid_line -eq 0 ]]; then
-            echo "INVALID KEY LINE: $line"
+    # Check for command= option syntax
+    if [[ "$line" =~ command= ]]; then
+        if ! [[ "$line" =~ command=\"([^\"]+)\" ]]; then
+            echo "Line $line_num: Invalid command= syntax"
+            errors=$((errors + 1))
         fi
-    done < "$file"
+    fi
+
+    # Verify base64 encoded key
+    local key_part
+    key_part=$(echo "$line" | awk '{for(i=1;i<=NF;i++) if($i ~ /^[A-Za-z0-9+/]+=*$/) print $i}')
+    if ! echo "$key_part" | base64 -d >/dev/null 2>&1; then
+        echo "Line $line_num: Invalid base64 encoding in key"
+        errors=$((errors + 1))
+    fi
+
+    return $errors
 }
 
-# Process multiple files
-for file in "$@"; do
-    echo "Validating $file:"
-    validate_authorized_keys "$file"
-done
+# Main script
+if [ $# -ne 1 ]; then
+    echo "Usage: $0 authorized_keys_file"
+    exit 1
+fi
+
+auth_keys_file="$1"
+
+if [ ! -f "$auth_keys_file" ]; then
+    echo "Error: File $auth_keys_file does not exist"
+    exit 1
+fi
+
+total_errors=0
+line_num=0
+
+while IFS= read -r line || [ -n "$line" ]; do
+    line_num=$((line_num + 1))
+    validate_line "$line" "$line_num"
+    total_errors=$((total_errors + $?))
+done < "$auth_keys_file"
+
+if [ $total_errors -eq 0 ]; then
+    echo "Validation successful: No errors found"
+    exit 0
+else
+    echo "Validation failed: Found $total_errors error(s)"
+    exit 1
+fi
 ```
 
 ## Aliases
