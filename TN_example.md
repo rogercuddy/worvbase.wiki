@@ -71,3 +71,11 @@ Explanation:
 
 - 4. Call the Hooked Function:
 - The hooked function is called, and the injected behavior is executed before and after the original function.
+
+---
+
+* Abstraction is primarily learned through experience with complex systems, but modern frameworks and tools often hide complexity behind layers of abstraction. While this makes development more accessible, it can limit opportunities to develop abstraction skills organically.
+* The rise of bootcamps and accelerated learning programs, while valuable, often focus on practical skills and immediate employability rather than deeper computer science concepts and system design principles.
+* The prevalence of microservices architecture means many developers work on smaller, more isolated components rather than large monolithic systems that require careful abstraction.
+* Modern development practices emphasize rapid iteration and delivery, which can prioritize immediate solutions over thoughtful abstraction.
+* The availability of high-level libraries and components has created a "plug-and-play" mentality where developers may not need to think deeply about abstraction.

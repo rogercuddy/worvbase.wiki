@@ -2,6 +2,7 @@
 [Aliases](#aliases)  
 [Keep Alive Aliases](#keep-alive-aliases)  
 [Vim force syntax](#vim-force-syntax-highlighting)  
+[Bash Logging Library](#bash-logging-library)  
 
 
 ## Syntax Check AF
@@ -248,6 +249,254 @@ alias keepalive='tail -f /dev/null'
 
 # Another minimal option
 alias keepalive='read -p "Press Enter to keep alive..." dummy'
+```
+
+## Bash Logging Library
+```bash
+#!/bin/bash
+
+# logging.sh - A comprehensive bash logging library
+#
+# Features:
+# - Multiple log levels (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+# - Color-coded console output
+# - File logging with rotation
+# - Configurable log format
+# - Timestamp support
+# - Log level filtering
+# - Configurable output to stderr/stdout and file logging
+#
+# Usage:
+#   source logging.sh
+#   log_init [config_file]
+#   log_info "This is an info message"
+#   log_error "This is an error message"
+#
+# Configuration file format (optional):
+#   LOG_LEVEL=INFO
+#   LOG_FILE=/var/log/myapp.log
+#   LOG_MAX_SIZE=1048576  # 1MB
+#   LOG_BACKUPS=5
+#   LOG_FORMAT="[%TIMESTAMP%] [%LEVEL%] %MESSAGE%"
+#   LOG_TO_STDERR=1       # 1 for stderr, 0 for no stderr
+#   LOG_TO_STDOUT=0       # 1 for stdout, 0 for no stdout
+#   LOG_TO_FILE=1         # 1 for file logging, 0 for no file logging
+#
+# Environment variables (override config file):
+#   LOG_LEVEL        - Set log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+#   LOG_FILE         - Set log file path
+#   LOG_MAX_SIZE     - Maximum log file size in bytes
+#   LOG_BACKUPS      - Number of backup log files to keep
+#   LOG_FORMAT       - Log message format
+#   LOG_TO_STDERR    - Enable/disable stderr output (1/0)
+#   LOG_TO_STDOUT    - Enable/disable stdout output (1/0)
+#   LOG_TO_FILE      - Enable/disable file logging (1/0)
+#
+# Author: [Your Name]
+# Version: 1.1.0
+# License: MIT
+
+# Default configuration
+declare -r LOG_LEVELS=("DEBUG" "INFO" "WARNING" "ERROR" "CRITICAL")
+declare -r LOG_COLORS=("\033[0;36m" "\033[0;32m" "\033[0;33m" "\033[0;31m" "\033[0;35m")
+declare -r RESET_COLOR="\033[0m"
+declare -i LOG_LEVEL_NUM=1  # Default to INFO (0=DEBUG, 1=INFO, 2=WARNING, 3=ERROR, 4=CRITICAL)
+declare LOG_FILE="${LOG_FILE:-/var/log/bash.log}"
+declare -i LOG_MAX_SIZE=${LOG_MAX_SIZE:-1048576}  # 1MB default
+declare -i LOG_BACKUPS=${LOG_BACKUPS:-5}
+declare LOG_FORMAT="${LOG_FORMAT:-[%TIMESTAMP%] [%LEVEL%] %MESSAGE%}"
+declare -i LOG_TO_FILE=${LOG_TO_FILE:-1}
+declare -i LOG_TO_STDERR=${LOG_TO_STDERR:-1}  # Default to stderr
+declare -i LOG_TO_STDOUT=${LOG_TO_STDOUT:-0}  # Default stdout off
+
+# Internal variables
+declare -i _INITIALIZED=0
+declare -r _SELF_NAME=$(basename "${BASH_SOURCE[0]}")
+
+# Initialize the logging system
+# Args:
+#   $1 - Optional configuration file path
+log_init() {
+    local config_file="${1:-}"
+
+    # Load configuration file if provided
+    if [[ -n "$config_file" && -r "$config_file" ]]; then
+        # shellcheck source=/dev/null
+        source "$config_file" || {
+            echo "ERROR: Failed to load configuration file: $config_file" >&2
+            return 1
+        }
+    fi
+
+    # Validate log level
+    local level_found=0
+    for i in "${!LOG_LEVELS[@]}"; do
+        if [[ "${LOG_LEVELS[$i]}" == "${LOG_LEVEL:-INFO}" ]]; then
+            LOG_LEVEL_NUM=$i
+            level_found=1
+            break
+        fi
+    done
+
+    if [[ $level_found -eq 0 ]]; then
+        echo "ERROR: Invalid LOG_LEVEL in configuration. Using default (INFO)" >&2
+        LOG_LEVEL_NUM=1
+    fi
+
+    # Create log directory if it doesn't exist
+    if [[ $LOG_TO_FILE -eq 1 ]]; then
+        local log_dir
+        log_dir=$(dirname "$LOG_FILE")
+        if [[ ! -d "$log_dir" ]]; then
+            mkdir -p "$log_dir" 2>/dev/null || {
+                echo "ERROR: Failed to create log directory: $log_dir" >&2
+                LOG_TO_FILE=0
+            }
+        fi
+    fi
+
+    _INITIALIZED=1
+    log_info "Logging system initialized with level ${LOG_LEVELS[$LOG_LEVEL_NUM]}"
+}
+
+# Internal function to rotate logs when size limit is reached
+_log_rotate() {
+    if [[ $LOG_TO_FILE -eq 0 || ! -f "$LOG_FILE" ]]; then
+        return 0
+    fi
+
+    local file_size
+    file_size=$(stat -f %z "$LOG_FILE" 2>/dev/null || stat -c %s "$LOG_FILE" 2>/dev/null)
+    
+    if [[ $file_size -ge $LOG_MAX_SIZE ]]; then
+        # Rotate existing backups
+        for ((i=LOG_BACKUPS-1; i>0; i--)); do
+            if [[ -f "${LOG_FILE}.${i}" ]]; then
+                mv "${LOG_FILE}.${i}" "${LOG_FILE}.$((i+1))" 2>/dev/null
+            fi
+        done
+
+        # Move current log to .1
+        mv "$LOG_FILE" "${LOG_FILE}.1" 2>/dev/null
+    fi
+}
+
+# Internal function to format and output log message
+# Args:
+#   $1 - Log level index
+#   $2 - Message
+_log_output() {
+    local level_idx=$1
+    local message=$2
+    local timestamp
+    timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+
+    # Skip if message level is below configured level
+    if [[ $level_idx -lt $LOG_LEVEL_NUM ]]; then
+        return 0
+    fi
+
+    local level_str=${LOG_LEVELS[$level_idx]}
+    local color=${LOG_COLORS[$level_idx]}
+
+    # Format the message
+    local formatted_msg="$LOG_FORMAT"
+    formatted_msg=${formatted_msg//%TIMESTAMP%/$timestamp}
+    formatted_msg=${formatted_msg//%LEVEL%/$level_str}
+    formatted_msg=${formatted_msg//%MESSAGE%/$message}
+
+    # Output to stderr with colors
+    if [[ $LOG_TO_STDERR -eq 1 ]]; then
+        echo -e "${color}${formatted_msg}${RESET_COLOR}" >&2
+    fi
+
+    # Output to stdout with colors
+    if [[ $LOG_TO_STDOUT -eq 1 ]]; then
+        echo -e "${color}${formatted_msg}${RESET_COLOR}"
+    fi
+
+    # Output to file (rotate if needed)
+    if [[ $LOG_TO_FILE -eq 1 ]]; then
+        _log_rotate
+        echo "$formatted_msg" >> "$LOG_FILE" 2>/dev/null || {
+            echo "ERROR: Failed to write to log file: $LOG_FILE" >&2
+            LOG_TO_FILE=0
+        }
+    fi
+}
+
+# Log functions for different levels
+log_debug() {
+    [[ $_INITIALIZED -eq 0 ]] && log_init
+    _log_output 0 "$*"
+}
+
+log_info() {
+    [[ $_INITIALIZED -eq 0 ]] && log_init
+    _log_output 1 "$*"
+}
+
+log_warning() {
+    [[ $_INITIALIZED -eq 0 ]] && log_init
+    _log_output 2 "$*"
+}
+
+log_error() {
+    [[ $_INITIALIZED -eq 0 ]] && log_init
+    _log_output 3 "$*"
+}
+
+log_critical() {
+    [[ $_INITIALIZED -eq 0 ]] && log_init
+    _log_output 4 "$*"
+}
+
+# Get current log level
+log_get_level() {
+    echo "${LOG_LEVELS[$LOG_LEVEL_NUM]}"
+}
+
+# Set log level
+# Args:
+#   $1 - New log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+log_set_level() {
+    local new_level="$1"
+    local level_found=0
+
+    for i in "${!LOG_LEVELS[@]}"; do
+        if [[ "${LOG_LEVELS[$i]}" == "$new_level" ]]; then
+            LOG_LEVEL_NUM=$i
+            level_found=1
+            log_info "Log level changed to $new_level"
+            break
+        fi
+    done
+
+    if [[ $level_found -eq 0 ]]; then
+        log_error "Invalid log level: $new_level"
+        return 1
+    fi
+    return 0
+}
+
+# Example usage (remove in production)
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    echo "Running logging library demo..."
+    
+    # Initialize with default settings
+    log_init
+
+    # Test all log levels
+    log_debug "This is a debug message"
+    log_info "This is an info message"
+    log_warning "This is a warning message"
+    log_error "This is an error message"
+    log_critical "This is a critical message"
+
+    # Change log level and test
+    log_set_level "WARNING"
+    log_debug "This debug message should not be echoed"
+    
 ```
 
 ## Vim force syntax highlighting

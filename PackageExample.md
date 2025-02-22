@@ -1,5 +1,6 @@
 [DS: Compare Packages](#ds-version)  
 [Q2.5 Compare Packages](#q25max-example)  
+[GK Compare Packages](#gk-compare-packages)  
 
 ## DS version
 ```python
@@ -262,3 +263,220 @@ def main():
 if __name__ == "__main__":
     main()
 ```
+
+## Gk Compare Packages
+```python
+#!/usr/bin/env python3
+
+import os
+import sys
+import logging
+from datetime import datetime
+from typing import Dict, List, Set
+from pathlib import Path
+
+from fabric import Connection, Config
+import paramiko
+
+# Set up logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler('package_equalizer.log'),
+        logging.StreamHandler()
+    ]
+)
+logger = logging.getLogger(__name__)
+
+
+class PackageEqualizer:
+    def __init__(self, hosts: List[str], output_dir: str = "package_sync"):
+        """
+        Initialize the PackageEqualizer with list of hosts and output directory.
+
+        Args:
+            hosts: List of hostnames or IP addresses
+            output_dir: Directory to store output scripts and reports
+        """
+        self.hosts = hosts
+        self.output_dir = Path(output_dir)
+        self.package_lists: Dict[str, List[str]] = {}
+        self.all_packages: Set[str] = set()
+        self.missing_packages: Dict[str, List[str]] = {}
+
+        # Create output directory if it doesn't exist
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+
+        # Fabric configuration
+        self.config = Config(overrides={
+            'sudo': {'password': None},
+            'connect_kwargs': {
+                'key_filename': [str(Path.home() / '.ssh' / 'id_rsa')]
+            }
+        })
+
+    def get_host_packages(self, host: str) -> List[str]:
+        """
+        Connect to remote host and get list of installed Python packages.
+
+        Args:
+            host: Hostname or IP address
+
+        Returns:
+            List of installed packages
+        """
+        try:
+            logger.info(f"Connecting to {host} to get package list")
+            with Connection(host, config=self.config) as conn:
+                # Get pip list output (excluding header lines)
+                result = conn.run(
+                    "python3 -m pip list --format=freeze",
+                    hide=True,
+                    warn=True
+                )
+
+                if result.failed:
+                    logger.error(f"Failed to get package list from {host}")
+                    return []
+
+                # Parse package list (format: package==version)
+                packages = []
+                for line in result.stdout.splitlines():
+                    line = line.strip()
+                    if line and not line.startswith('#'):
+                        # Remove version information, keep only package name
+                        package_name = line.split('==')[0]
+                        packages.append(package_name)
+
+                logger.info(f"Successfully retrieved {len(packages)} packages from {host}")
+                return sorted(packages)
+
+        except Exception as e:
+            logger.error(f"Error connecting to {host}: {str(e)}")
+            return []
+
+    def collect_all_packages(self):
+        """Collect package lists from all hosts."""
+        for host in self.hosts:
+            packages = self.get_host_packages(host)
+            if packages:
+                self.package_lists[host] = packages
+                self.all_packages.update(packages)
+
+        # Save package lists to files
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        for host, packages in self.package_lists.items():
+            with open(self.output_dir / f"{host}_packages_{timestamp}.txt", "w") as f:
+                f.write("\n".join(packages))
+
+    def analyze_missing_packages(self):
+        """Analyze which packages are missing on each host."""
+        for host, host_packages in self.package_lists.items():
+            host_package_set = set(host_packages)
+            missing = self.all_packages - host_package_set
+            self.missing_packages[host] = sorted(list(missing))
+
+    def generate_install_scripts(self):
+        """Generate install scripts for each host with missing packages."""
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        for host, missing in self.missing_packages.items():
+            if not missing:
+                logger.info(f"No packages missing on {host}")
+                continue
+
+            script_path = self.output_dir / f"install_packages_{host}_{timestamp}.sh"
+
+            with open(script_path, "w") as f:
+                f.write("#!/bin/bash\n\n")
+                f.write("# Package installation script for {host}\n")
+                f.write(f"# Generated: {datetime.now().isoformat()}\n\n")
+
+                # Add backup of current pip list
+                f.write("# Backup current package list\n")
+                f.write(f"python3 -m pip list --format=freeze > "
+                        f"pip_backup_{host}_{timestamp}.txt\n\n")
+
+                f.write("# Install missing packages\n")
+                for package in missing:
+                    f.write(f"echo 'Installing {package}...'\n")
+                    f.write(f"python3 -m pip install {package} --quiet\n")
+                    f.write(f"if [ $? -ne 0 ]; then\n")
+                    f.write(f"    echo 'Failed to install {package}'\n")
+                    f.write("    exit 1\n")
+                    f.write("fi\n\n")
+
+                f.write("echo 'All packages installed successfully'\n")
+
+            # Make script executable
+            os.chmod(script_path, 0o755)
+
+            logger.info(f"Generated install script for {host}: {script_path}")
+
+    def generate_report(self):
+        """Generate and print a detailed report of package status."""
+        report_path = self.output_dir / f"package_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+
+        with open(report_path, "w") as f:
+            f.write("Python Package Equalization Report\n")
+            f.write("=" * 50 + "\n\n")
+            f.write(f"Generated: {datetime.now().isoformat()}\n")
+            f.write(f"Total hosts analyzed: {len(self.package_lists)}\n")
+            f.write(f"Total unique packages found: {len(self.all_packages)}\n\n")
+
+            f.write("Package Status by Host\n")
+            f.write("-" * 50 + "\n")
+
+            for host in self.hosts:
+                f.write(f"\nHost: {host}\n")
+                if host not in self.package_lists:
+                    f.write("Status: Failed to connect or retrieve packages\n")
+                    continue
+
+                f.write(f"Total packages installed: {len(self.package_lists[host])}\n")
+                missing = self.missing_packages.get(host, [])
+                f.write(f"Missing packages: {len(missing)}\n")
+
+                if missing:
+                    f.write("Missing packages list:\n")
+                    for package in missing:
+                        f.write(f"  - {package}\n")
+
+        # Also print to stdout
+        with open(report_path, "r") as f:
+            print(f.read())
+
+        logger.info(f"Report generated: {report_path}")
+
+    def run(self):
+        """Run the complete package equalization process."""
+        logger.info("Starting package equalization process")
+
+        self.collect_all_packages()
+        if not self.package_lists:
+            logger.error("No package lists retrieved. Exiting.")
+            return
+
+        self.analyze_missing_packages()
+        self.generate_install_scripts()
+        self.generate_report()
+
+        logger.info("Package equalization process completed")
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("Usage: python package_equalizer.py host1 host2 host3 ...")
+        sys.exit(1)
+
+    hosts = sys.argv[1:]
+    equalizer = PackageEqualizer(hosts)
+    equalizer.run()
+
+
+if __name__ == "__main__":
+    main()
+
+```
+
