@@ -1,6 +1,7 @@
 [DS: Compare Packages](#ds-version)  
 [Q2.5 Compare Packages](#q25max-example)  
-[GK Compare Packages](#gk-compare-packages)  
+[GK Compare Packages](#gk-compare-packages)   
+[GK Gather Imports](#gk-gather-imports)
 
 ## DS version
 ```python
@@ -480,3 +481,141 @@ if __name__ == "__main__":
 
 ```
 
+## GK Gather Imports
+```python
+import os
+import ast
+import sys
+from collections import defaultdict
+from pathlib import Path
+import pkgutil
+import stdlib_list
+
+class ImportAnalyzer:
+    def __init__(self):
+        # Get standard library modules for the current Python version
+        self.stdlib_modules = set(stdlib_list.stdlib_list())
+        # Add built-in modules
+        self.stdlib_modules.update(set(sys.builtin_module_names))
+        # Add modules from site-packages that are part of Python distribution
+        self.stdlib_modules.update({mod.name for mod in pkgutil.iter_modules() 
+                                  if mod.name in self.stdlib_modules})
+        
+        # Store results (using sets to prevent duplicates)
+        self.imports_by_file = defaultdict(set)
+        self.imports_by_module = defaultdict(set)
+        
+    def is_standard_library(self, module_name):
+        """Check if a module is part of the standard library."""
+        # Handle submodules (e.g., 'os.path' -> check 'os')
+        base_module = module_name.split('.')[0]
+        return base_module in self.stdlib_modules
+
+    def analyze_file(self, file_path):
+        """Analyze a single Python file for imports."""
+        try:
+            with open(file_path, 'r', encoding='utf-8') as file:
+                tree = ast.parse(file.read(), filename=str(file_path))
+        except (SyntaxError, UnicodeDecodeError) as e:
+            print(f"Error parsing {file_path}: {e}")
+            return
+
+        # Track imports in this file to prevent duplicates
+        file_imports = set()
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for name in node.names:
+                    if not self.is_standard_library(name.name) and name.name not in file_imports:
+                        self.imports_by_file[str(file_path)].add(name.name)
+                        self.imports_by_module[name.name].add(str(file_path))
+                        file_imports.add(name.name)
+
+            elif isinstance(node, ast.ImportFrom):
+                if node.module and not self.is_standard_library(node.module) and node.module not in file_imports:
+                    self.imports_by_file[str(file_path)].add(node.module)
+                    self.imports_by_module[node.module].add(str(file_path))
+                    file_imports.add(node.module)
+
+    def analyze_directory(self, root_dir):
+        """Analyze all Python files in the directory and subdirectories."""
+        root_path = Path(root_dir)
+        python_files = list(root_path.rglob('*.py'))
+
+        print(f"Found {len(python_files)} Python files to analyze...")
+        
+        for file_path in python_files:
+            # Skip files in virtual environments
+            if any(part in str(file_path) for part in ['venv', '.venv', 'env', '.env']):
+                continue
+                
+            print(f"Analyzing: {file_path}")
+            self.analyze_file(file_path)
+
+    def generate_report(self):
+        """Generate and print a detailed report of non-standard imports."""
+        print("\n" + "="*80)
+        print("Non-Standard Library Imports Analysis Report")
+        print("="*80 + "\n")
+
+        # Summary by file
+        print("Imports by File:")
+        print("-"*40)
+        if not self.imports_by_file:
+            print("No non-standard imports found.")
+        else:
+            for file_path, imports in sorted(self.imports_by_file.items()):
+                print(f"\nFile: {file_path}")
+                # Sort imports for consistent output
+                for imp in sorted(imports):
+                    print(f"  - {imp}")
+
+        # Summary by module
+        print("\n" + "-"*40)
+        print("Files Using Each Non-Standard Module:")
+        print("-"*40)
+        if not self.imports_by_module:
+            print("No non-standard imports found.")
+        else:
+            for module, files in sorted(self.imports_by_module.items()):
+                print(f"\nModule: {module}")
+                # Sort files for consistent output
+                for file_path in sorted(files):
+                    print(f"  - {file_path}")
+
+        # Summary statistics
+        print("\n" + "-"*40)
+        print("Summary Statistics:")
+        print("-"*40)
+        print(f"Total files with non-standard imports: {len(self.imports_by_file)}")
+        print(f"Total unique non-standard modules: {len(self.imports_by_module)}")
+
+def main():
+    # Get directory from command line argument or use current directory
+    if len(sys.argv) > 1:
+        root_dir = sys.argv[1]
+    else:
+        root_dir = os.getcwd()
+
+    # Verify directory exists
+    if not os.path.isdir(root_dir):
+        print(f"Error: '{root_dir}' is not a valid directory")
+        sys.exit(1)
+
+    # Create and run analyzer
+    analyzer = ImportAnalyzer()
+    analyzer.analyze_directory(root_dir)
+    analyzer.generate_report()
+
+if __name__ == "__main__":
+    # Install stdlib-list if not already installed
+    try:
+        import stdlib_list
+    except ImportError:
+        print("Installing required package: stdlib-list...")
+        import subprocess
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "stdlib-list"])
+        import stdlib_list
+
+    main()
+```
