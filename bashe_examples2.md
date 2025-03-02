@@ -1,6 +1,47 @@
+[DS: Convert VimWiki](#ds-convert-vimwiki)  
 [Raw CL37TH](#raw-cl37th)  
 [Raw GClean Mini](#raw-gclean-mini)  
 
+## Convert VimWiki
+```bash
+#!/bin/bash
+
+# Configuration
+VIMWIKI_DIR="$HOME/vimwiki"  # Path to your Vimwiki directory
+OUTPUT_DIR="./vimwiki_markdown"  # Output directory for Markdown files
+
+# Create output directory
+mkdir -p "$OUTPUT_DIR"
+
+# Convert all .wiki files recursively
+find "$VIMWIKI_DIR" -type f -name "*.wiki" | while read -r file; do
+    # Step 1: Generate HTML using Vim's built-in Vimwiki converter
+    vim -es -u ~/.vimrc -c "Vimwiki2HTML" -c "q" "$file"
+
+    # Get paths for intermediate HTML and final Markdown
+    html_file="${file%.wiki}.html"
+    relative_path=$(realpath --relative-to="$VIMWIKI_DIR" "$file")
+    output_path="$OUTPUT_DIR/${relative_path%.wiki}.md"
+    
+    # Create output subdirectories
+    mkdir -p "$(dirname "$output_path")"
+
+    # Step 2: Convert HTML to Markdown
+    pandoc -f html -t markdown \
+        --wrap=auto \
+        --atx-headers \
+        -o "$output_path" \
+        "$html_file"
+
+    # Cleanup intermediate HTML
+    rm "$html_file"
+    
+    echo "Converted: ${relative_path} → ${relative_path%.wiki}.md"
+done
+
+echo "Conversion complete. Files saved to: $OUTPUT_DIR"
+
+```
 
 ## Raw CL37TH
 ```bash
