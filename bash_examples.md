@@ -4,6 +4,63 @@
 [Vim force syntax](#vim-force-syntax-highlighting)  
 [Bash Logging Library](#bash-logging-library)  
 
+```text
+To assign an Integration Service to an existing workflow via command line on Linux, Informatica provides the `pmrep` command-line utility. There is no direct command to "assign Integration Service" explicitly, but instead, you update the workflow object's attribute (`Integration Service`) using the `pmrep` command.
+
+Here's the detailed step-by-step solution:
+
+### Step 1: Connect to the Repository using pmrep
+First, you need to establish a connection to your Informatica Repository using the following command:
+
+```bash
+pmrep connect -r <REPOSITORY_NAME> -d <DOMAIN_NAME> -n <USERNAME> -x <PASSWORD>
+```
+
+Replace placeholders with your repository credentials:
+
+- `<REPOSITORY_NAME>`: Name of your Informatica repository
+- `<DOMAIN_NAME>`: Informatica Domain name
+- `<USERNAME>`: Your repository username
+- `<PASSWORD>`: Your repository password
+
+### Step 2: Assign Integration Service to the Workflow
+To assign (or update) the Integration Service for an existing workflow, you must use the `pmrep` command with the `objectupdate` subcommand.
+
+Syntax:
+
+```bash
+pmrep objectupdate -n <WORKFLOW_NAME> -f <FOLDER_NAME> -o workflow -a "Integration Service"="<INTEGRATION_SERVICE_NAME>"
+```
+
+Replace placeholders with your details:
+
+- `<WORKFLOW_NAME>`: The exact name of your workflow
+- `<FOLDER_NAME>`: The folder in which your workflow resides
+- `<INTEGRATION_SERVICE_NAME>`: The name of your Integration Service you wish to assign
+
+### Example command:
+```bash
+pmrep objectupdate -n wf_Load_Customer -f Sales -o workflow -a "Integration Service"="Sales_Integration_Service"
+```
+
+This example will assign the Integration Service named `Sales_Integration_Service` to workflow `wf_Load_Customer` located in the folder `Sales`.
+
+### Step 3: Verify the assignment (optional, recommended)
+You can verify that the Integration Service was correctly assigned by using the following command:
+
+```bash
+pmrep objectexport -n <WORKFLOW_NAME> -f <FOLDER_NAME> -o workflow -m -s -b -r
+```
+
+This command exports the workflow in XML format to stdout, where you can visually confirm the Integration Service assignment.
+
+### Important Notes:
+- Make sure you have the necessary permissions and privileges to run these commands.
+- Always back up workflows or the entire repository before making bulk or significant changes.
+- Ensure your Informatica environment variables (`INFA_HOME`, `PATH`) are set properly to run `pmrep`.
+
+Let me know if you need further assistance or clarification on any step.
+```
 
 ## Syntax Check AF
 ```bash
