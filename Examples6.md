@@ -4,6 +4,7 @@
 [Is file modified after](#is-file-modified-after)  
 [Get unique temp path](#get-a-specific-tempdir)  
 [Tests for unique temp path](#tests-for-specific-tempdir)  
+[CSV Testing](#csv-testing)  
 
 
 ## Simpler Line Processor
@@ -932,3 +933,138 @@ def test_system_temp_dir_default():
     system_temp = Path(tempfile.gettempdir())
     assert Path(path).parent == system_temp
 ```
+
+## CSV Testing
+1. Define Scope and Objectives
+Primary Goal: Ensure that the loader correctly reads CSV files from diverse sources and reliably maps, converts, and loads the data into the database.
+Key Aspects to Test:
+File reading (handling different line endings, encodings, and delimiters)
+Dynamic mapping generation based on the staging table schema
+Data type conversion logic
+Error handling and logging
+Performance under various file sizes and conditions
+2. Identify Test Cases and Variations
+Construct a comprehensive test matrix that covers permutations across the following dimensions:
+
+Line Endings:
+
+Unix (LF), Windows (CRLF), and legacy systems (CR)
+File Encodings:
+
+UTF-8, ISO-8859-1 (Latin-1), CP1252, and potentially EBCDIC (for mainframe sources)
+Delimiters/Separators:
+
+Comma, Tab, Semicolon, and other possible characters
+Data Variability:
+
+Correct vs. malformed data (e.g., missing columns, extra columns, empty rows)
+Special characters, quotes, and escape sequences
+Schema and Mapping Considerations:
+
+Ensure that CSV header names match the expected staging table columns
+Verify that type conversion functions (e.g., string to int, string to date) are applied appropriately
+3. Unit Testing
+Objectives:
+Isolate individual functions (parsing, mapping, conversion) and validate their behavior with controlled inputs.
+
+CSV Parsing Function:
+
+Create unit tests for reading files with different encodings, delimiters, and newline styles.
+Assert that the parser extracts the correct headers and rows.
+Mapping Generation:
+
+Using a mock staging table schema, test that the mapping generator correctly determines the conversion function for each column.
+Pseudo-code Example:
+```python
+def test_mapping_generator():
+    # Define a mock staging table schema
+    schema = {
+        'col1': 'INTEGER',
+        'col2': 'VARCHAR',
+        'col3': 'DATE'
+    }
+    csv_header = ['col1', 'col2', 'col3']
+    
+    # Generate mapping based on the CSV header and schema
+    mapping = generate_mapping(csv_header, schema)
+    
+    # Verify that each column has the correct conversion function
+    assert mapping['col1'] == int
+    assert mapping['col2'] == str
+    assert mapping['col3'] == date_parse_function
+```
+4. Integration Testing
+Objectives:
+Test the end-to-end process from file reading to database insertion.
+
+Simulate End-to-End Flow:
+
+Prepare a suite of sample CSV files representing different sources (e.g., mainframe, Linux, Windows).
+Execute the entire process (detect encoding, parse, map, convert, load).
+After loading, query the database to verify that the data matches expected outcomes.
+Database Schema Verification:
+
+Confirm that the dynamically generated mapping aligns with the staging table’s column types.
+Validate that the conversion logic has transformed the data correctly.
+Pseudo-code Outline:
+```python
+def load_csv_to_db(file_path, schema):
+    # Step 1: Detect file encoding and newline style.
+    encoding = detect_encoding(file_path)
+    newline = detect_newline(file_path)
+    
+    # Step 2: Read CSV file with the detected settings.
+    csv_data = read_csv(file_path, encoding=encoding, newline=newline)
+    
+    # Step 3: Generate mapping based on the CSV headers and the staging table schema.
+    mapping = generate_mapping(csv_data.headers, schema)
+    
+    # Step 4: Convert CSV rows using the mapping.
+    converted_data = [apply_mapping(row, mapping) for row in csv_data.rows]
+    
+    # Step 5: Load the converted data into the database.
+    load_data_to_database(converted_data)
+
+```
+
+5. Error and Exception Testing
+Objectives:
+Ensure the system gracefully handles unexpected conditions.
+
+Malformed CSV Data:
+
+Test how the loader deals with incomplete rows, extra delimiters, or rows with incorrect data types.
+Conversion Errors:
+
+Simulate cases where the conversion functions encounter invalid formats (e.g., non-numeric strings for an INTEGER column).
+Verify that such errors are logged and that the process either skips the faulty row or stops with a clear error message.
+Mapping Mismatches:
+
+Create test cases where CSV headers do not match the staging table schema and validate that appropriate warnings or errors are raised.
+6. Test Data Management
+Sample CSV Files:
+Develop a library of CSV files that include a variety of encodings, line endings, delimiters, and edge cases.
+Automated Test Data Generation:
+Consider creating scripts that can generate CSV files with randomized variations to simulate real-world scenarios.
+7. Performance and Load Testing
+Large File Processing:
+Test the loader with very large CSV files to measure performance, memory usage, and processing time.
+Scalability Tests:
+Validate that the system can handle high volumes of files concurrently, especially in a production-like environment.
+8. Automation and Continuous Integration
+Testing Framework:
+Use a testing framework such as pytest to automate the unit, integration, and performance tests.
+CI Pipeline Integration:
+Integrate your tests into your CI/CD pipeline to run them on each commit or build, ensuring ongoing reliability.
+Environment Setup:
+Automate database setup and teardown to ensure tests run in a controlled, isolated environment.
+9. Documentation and Reporting
+Test Cases Documentation:
+
+Document each test case, including its objective, input conditions, expected outcomes, and any special setup.
+Bug Tracking and Reporting:
+
+Implement a system for tracking any issues found during testing and report them with detailed logs and test data references.
+Result Summaries:
+
+Generate reports that summarize test coverage, performance metrics, and error rates for continuous improvement.
