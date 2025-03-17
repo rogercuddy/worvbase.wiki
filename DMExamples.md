@@ -1,6 +1,6 @@
 [Deep Merge Dicts](#deepmerge-)  
-[Test DeepMerge](#test-deepmerge]  
-[Explain DM](#explain-dm)
+[Test DeepMerge](#test-deepmerge)  
+[Explain DM](#explain-dm)  
 
 ## DeepMerge 
 ```python
