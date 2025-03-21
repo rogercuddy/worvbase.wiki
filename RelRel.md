@@ -1,3 +1,7 @@
+[Release Tool](#release-tool)  
+[Generate Test FIles](#generate-test-files)  
+
+## Release Tool
 ```python
 #!/usr/bin/env python3
 """
@@ -752,5 +756,301 @@ def main():
 if __name__ == "__main__":
     sys.exit(main())
 
+
+```
+
+## Generate Test Files
+```python
+#!/usr/bin/env python3
+
+import os
+import sys
+import argparse
+import random
+import string
+import json
+import logging
+from datetime import datetime
+import git
+from pathlib import Path
+
+# Configure logging
+logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
+logger = logging.getLogger(__name__)
+
+
+class TestFileGenerator:
+    TEST_FILE_PREFIX: str = 'testgen_'
+    CONFIG_FILE: str = 'testgen_config.json'
+
+    FILE_TEMPLATES = {
+        'sh': '''#!/bin/bash
+# Test shell script generated at {timestamp}
+echo "Test script running"
+{test_content}
+''',
+        'sql': '''-- Test SQL script generated at {timestamp}
+SELECT 'Test query' AS test_column;
+{test_content}
+''',
+        'pl': '''#!/usr/bin/perl
+# Test Perl script generated at {timestamp}
+use strict;
+use warnings;
+print "Test Perl script\\n";
+{test_content}
+''',
+        'py': '''#!/usr/bin/env python3
+# Test Python script generated at {timestamp}
+def test_function():
+    print("Test function")
+{test_content}
+''',
+        'java': '''// Test Java class generated at {timestamp}
+public class TestClass_{random_id} {{
+    public static void main(String[] args) {{
+        System.out.println("Test Java class");
+        {test_content}
+    }}
+}}
+'''
+    }
+
+    FILE_EXTENSIONS = {
+        'sh': '.sh',
+        'sql': '.sql',
+        'pl': '.pl',
+        'py': '.py',
+        'java': '.java'
+    }
+
+    def __init__(self, config_path: str = None) -> None:
+        self.config = self._load_config(config_path)
+        try:
+            self.repo = git.Repo(search_parent_directories=True)
+        except git.InvalidGitRepositoryError as e:
+            logger.error("Not a valid git repository: %s", e)
+            self.repo = None
+
+    def _load_config(self, config_path: str = None) -> dict:
+        """
+        Load or create configuration file with directory mappings.
+        If the config file exists but contains invalid JSON, default settings are used.
+        """
+        default_config = {
+            'mappings': {
+                'sh': ['scripts/', 'bin/'],
+                'sql': ['sql/', 'database/queries/'],
+                'pl': ['perl/', 'scripts/'],
+                'py': ['python/', 'src/python/'],
+                'java': ['src/java/', 'java/']
+            },
+            'output_base': './'
+        }
+
+        config_file_path = Path(config_path) if config_path else Path(self.CONFIG_FILE)
+        if config_file_path.exists():
+            try:
+                with config_file_path.open('r') as f:
+                    config = json.load(f)
+                    logger.info("Loaded configuration from %s", config_file_path)
+                    return config
+            except json.JSONDecodeError as e:
+                logger.error("Invalid JSON in config file %s: %s. Using default configuration.", config_file_path, e)
+        else:
+            logger.info("Config file not found. Creating default config at %s", config_file_path)
+
+        # Write default config
+        try:
+            with config_file_path.open('w') as f:
+                json.dump(default_config, f, indent=2)
+        except Exception as e:
+            logger.error("Error writing default config file: %s", e)
+        return default_config
+
+    def _generate_random_content(self, lines: int = 5) -> str:
+        """
+        Generate random content for test files.
+        """
+        content = []
+        for _ in range(lines):
+            random_str = ''.join(random.choices(string.ascii_letters + string.digits, k=20))
+            content.append(f'# Test content: {random_str}')
+        return '\n'.join(content)
+
+    def _get_random_mapping(self, file_type: str) -> str:
+        """
+        Get a random directory mapping for a file type from the configuration.
+        """
+        mappings = self.config.get('mappings', {}).get(file_type, [])
+        return random.choice(mappings) if mappings else ''
+
+    def generate_test_file(self, file_type: str, count: int = 1, commit: bool = False) -> None:
+        """
+        Generate new test files of specified type.
+        Valid file types are: sh, sql, pl, py, java.
+        """
+        if file_type not in self.FILE_TEMPLATES:
+            logger.error("Invalid file type '%s'. Supported types: %s", file_type, list(self.FILE_TEMPLATES.keys()))
+            return
+
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        output_base = Path(self.config.get('output_base', './'))
+
+        for _ in range(count):
+            random_id = ''.join(random.choices(string.ascii_letters + string.digits, k=8))
+            ext = self.FILE_EXTENSIONS.get(file_type, '')
+            filename = f"{self.TEST_FILE_PREFIX}{file_type}_{random_id}{ext}"
+
+            # Get output directory using the mapping from config
+            mapping = self._get_random_mapping(file_type)
+            output_dir = output_base / mapping
+            try:
+                output_dir.mkdir(parents=True, exist_ok=True)
+            except Exception as e:
+                logger.error("Failed to create directory %s: %s", output_dir, e)
+                continue
+
+            filepath = output_dir / filename
+
+            # Generate content from the template
+            template = self.FILE_TEMPLATES[file_type]
+            content = template.format(
+                timestamp=timestamp,
+                random_id=random_id,
+                test_content=self._generate_random_content()
+            )
+
+            try:
+                with filepath.open('w') as f:
+                    f.write(content)
+                logger.info("Generated: %s", filepath)
+            except Exception as e:
+                logger.error("Error writing file %s: %s", filepath, e)
+                continue
+
+            if commit and self.repo:
+                self._commit_file(filepath, "add")
+
+    def modify_test_file(self, count: int = 1, commit: bool = False) -> None:
+        """
+        Modify existing test files by appending modification timestamp and random content.
+        """
+        test_files = self._find_test_files()
+        if not test_files:
+            logger.info("No test files found to modify")
+            return
+
+        files_to_modify = random.sample(test_files, min(count, len(test_files)))
+
+        for filepath in files_to_modify:
+            try:
+                with filepath.open('a') as f:
+                    f.write(f"\n# Modified at {datetime.now().strftime('%Y%m%d_%H%M%S')}\n")
+                    f.write(self._generate_random_content())
+                logger.info("Modified: %s", filepath)
+            except Exception as e:
+                logger.error("Error modifying file %s: %s", filepath, e)
+                continue
+
+            if commit and self.repo:
+                self._commit_file(filepath, "modify")
+
+    def remove_test_file(self, count: int = 1, commit: bool = False) -> None:
+        """
+        Remove a specified number of existing test files.
+        """
+        test_files = self._find_test_files()
+        if not test_files:
+            logger.info("No test files found to remove")
+            return
+
+        files_to_remove = random.sample(test_files, min(count, len(test_files)))
+
+        for filepath in files_to_remove:
+            try:
+                filepath.unlink()
+                logger.info("Removed: %s", filepath)
+            except Exception as e:
+                logger.error("Error removing file %s: %s", filepath, e)
+                continue
+
+            if commit and self.repo:
+                self._commit_file(filepath, "remove")
+
+    def _find_test_files(self) -> list[Path]:
+        """
+        Find all test files in the output base directory based on the naming convention.
+        """
+        output_base = Path(self.config.get('output_base', './'))
+        # Look for files starting with the test file prefix
+        test_files = list(output_base.rglob(f"{self.TEST_FILE_PREFIX}*"))
+        return test_files
+
+    def _commit_file(self, filepath: Path, action: str) -> None:
+        """
+        Commit changes to the git repository.
+        Uses 'git rm' to stage removals and 'git add' for additions or modifications.
+        """
+        try:
+            if action == "remove":
+                self.repo.git.rm(str(filepath))
+            else:
+                self.repo.git.add(str(filepath))
+            self.repo.git.commit(m=f"Test file {action}: {filepath.name}")
+            logger.info("Committed %s of %s", action, filepath)
+        except Exception as e:
+            logger.error("Error committing %s: %s", filepath, e)
+
+    def cleanup_all(self, commit: bool = False) -> None:
+        """
+        Remove all test files.
+        """
+        test_files = self._find_test_files()
+        for filepath in test_files:
+            try:
+                filepath.unlink()
+                logger.info("Cleaned up: %s", filepath)
+            except Exception as e:
+                logger.error("Error cleaning up file %s: %s", filepath, e)
+                continue
+            if commit and self.repo:
+                self._commit_file(filepath, "remove")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description='Test file generator for release process testing')
+    parser.add_argument('--config', help='Path to configuration file')
+    parser.add_argument('--generate', nargs=2, action='append', metavar=('TYPE', 'COUNT'),
+                        help='Generate COUNT new test files of TYPE (sh, sql, pl, py, java)')
+
+    parser.add_argument('--modify', type=int, help='Modify COUNT existing test files')
+    parser.add_argument('--remove', type=int, help='Remove COUNT existing test files')
+    parser.add_argument('--cleanup', action='store_true', help='Remove all test files')
+    parser.add_argument('--commit', action='store_true', help='Commit changes to git')
+
+    args = parser.parse_args()
+
+    generator = TestFileGenerator(args.config)
+
+    if args.generate:
+        for file_type, count in args.generate:
+            try:
+                generator.generate_test_file(file_type, int(count), args.commit)
+            except ValueError as e:
+                logger.error("Invalid count value: %s", e)
+
+    if args.modify:
+        generator.modify_test_file(args.modify, args.commit)
+
+    if args.remove:
+        generator.remove_test_file(args.remove, args.commit)
+
+    if args.cleanup:
+        generator.cleanup_all(args.commit)
+
+
+if __name__ == '__main__':
+    main()
 
 ```
