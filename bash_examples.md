@@ -1,13 +1,21 @@
+[Find ex1](#find-ex1)
 [Syntax Check AF](#syntax-check-af)  
 [Aliases](#aliases)  
 [Keep Alive Aliases](#keep-alive-aliases)  
 [Vim force syntax](#vim-force-syntax-highlighting)  
 [Bash Logging Library](#bash-logging-library)  
 [IS Info](#is-info)  
-[Convert VimWiki](#convert-vimwiki)  
 [Raw CL37TH](#raw-cl37th)  
 [Raw GClean Mini](#raw-gclean-mini)  
 
+## Find ex1
+```bash
+grep -Er --include=\*.{sh,pl,py} '\b(nbk|nbs|zk|zs)[a-zA-Z0-9]{5}\b' /path/to/search
+```
+```bash
+find /path/to/search -type f \( -name "*.sh" -o -name "*.pl" -o -name "*.py" \) -exec sed -i 's/\b(nbk|nbs|zk|zs)[a-zA-Z0-9]{5}\b/        /g' {} +
+
+```
 
 ## Syntax Check AF
 ```bash
