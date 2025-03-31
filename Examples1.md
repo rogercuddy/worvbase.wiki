@@ -11,6 +11,7 @@
 [Example Str or Path](#strorpath-example)  
 [Example dictionary of functions](#example-dictionary-of-functions)  
 [Create Dated Workdir](#create-dated-workdir)  
+[Unused Oracle Tables](#unused-oracle-tables)  
 
 
 
@@ -2078,3 +2079,17 @@ def remove_files(
 
 ```
 
+## Unused Oracle Tables
+```oracle
+SELECT table_name
+FROM dba_tables
+WHERE owner = 'YOUR_SCHEMA'
+AND table_name NOT IN (
+    SELECT DISTINCT o.object_name
+    FROM dba_hist_sql_plan p
+    JOIN dba_objects o ON p.object_owner = o.owner AND p.object_name = o.object_name
+    WHERE o.object_type = 'TABLE'
+    AND p.timestamp > ADD_MONTHS(SYSDATE, -6)
+);
+
+```
