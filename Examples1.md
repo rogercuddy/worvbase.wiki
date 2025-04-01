@@ -1,3 +1,4 @@
+[Print Repo Info](#print-repo-info)  
 [Comp Dcomp File](#compdcompfile)  
 [CompDcomp](#compdcomp-)  
 [Wrap Long Strings](#wraplongstrings)  
@@ -14,6 +15,18 @@
 [Unused Oracle Tables](#unused-oracle-tables)  
 
 
+## Print Repo Info
+```python
+print(f"Working Directory: {repo.working_tree_dir}")
+print(f"Is Bare Repository: {repo.bare}")
+print(f"Active Branch: {repo.active_branch}")
+print(f"Latest Commit: {repo.head.commit.hexsha}")
+print(f"Commit Message: {repo.head.commit.message}")
+print(f"Commit Author: {repo.head.commit.author}")
+print(f"Commit Date: {repo.head.commit.authored_datetime}")
+print(f"Is Repository Dirty: {repo.is_dirty()}")
+print(f"Untracked Files: {repo.untracked_files}")
+```
 
 ## CompDcompFile
 ```python
