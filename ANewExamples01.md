@@ -2,7 +2,15 @@
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
 
-
+## short n sweet
+```bash
+find /path/to/search -type f -executable | while read -r file; do
+  if ldd "$file" 2>/dev/null | grep -q "not found"; then
+    echo "Missing libraries in: $file"
+    ldd "$file" | grep "not found"
+  fi
+done
+```
 
 ## 4O Repo Classes
 ```python
