@@ -1,15 +1,131 @@
+[Execute Local and Remote](#execute-local-and-remote)  
 [4O Repo Classes](#4o-repo-classes)  
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
 
-## short n sweet
-```bash
-find /path/to/search -type f -executable | while read -r file; do
-  if ldd "$file" 2>/dev/null | grep -q "not found"; then
-    echo "Missing libraries in: $file"
-    ldd "$file" | grep "not found"
-  fi
-done
+## Execute Local and Remote
+```python
+import time
+import logging
+from invoke import task, Context, UnexpectedExit
+from fabric import Connection, Config
+from paramiko.ssh_exception import SSHException
+
+
+# Setup logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[logging.StreamHandler()]
+)
+
+def execute_local(
+    command: str,
+    env: dict = None,
+    warn: bool = False,
+    hide_output: bool = False,
+    shell: str = "/bin/bash",
+    verbose: bool = True
+):
+    """
+    Execute a command on the local machine.
+    """
+    ctx = Context()
+    start_time = time.time()
+
+    if verbose:
+        logging.info(f"Executing local command: {command}")
+
+    try:
+        result = ctx.run(
+            command,
+            env=env,
+            warn=warn,
+            hide=hide_output,
+            shell=shell,
+            pty=True
+        )
+        elapsed = time.time() - start_time
+
+        if verbose:
+            logging.info(f"Command finished in {elapsed:.2f} seconds")
+            if not hide_output:
+                logging.info(f"STDOUT:\n{result.stdout}")
+                if result.stderr:
+                    logging.warning(f"STDERR:\n{result.stderr}")
+
+        return result
+
+    except UnexpectedExit as e:
+        logging.error(f"Command failed with status {e.result.exited}")
+        if not warn:
+            raise
+        return e.result
+
+
+def execute_remote(
+    host: str,
+    command: str,
+    user: str = None,
+    port: int = 22,
+    connect_kwargs: dict = None,
+    env: dict = None,
+    warn: bool = False,
+    hide_output: bool = False,
+    shell: str = "/bin/bash",
+    verbose: bool = True,
+    ssh_config_path: str = None
+):
+    """
+    Execute a command on a remote host via SSH using Fabric.
+    """
+    start_time = time.time()
+
+    if verbose:
+        logging.info(f"Connecting to {host}...")
+
+    # SSH config if provided
+    fabric_config = Config(overrides={})
+    if ssh_config_path:
+        fabric_config = Config(runtime_ssh_path=ssh_config_path)
+
+    try:
+        conn = Connection(
+            host=host,
+            user=user,
+            port=port,
+            connect_kwargs=connect_kwargs or {},
+            config=fabric_config
+        )
+
+        if verbose:
+            logging.info(f"Executing remote command: {command}")
+
+        result = conn.run(
+            command,
+            env=env,
+            warn=warn,
+            hide=hide_output,
+            shell=shell,
+            pty=True
+        )
+        elapsed = time.time() - start_time
+
+        if verbose:
+            logging.info(f"Remote command finished in {elapsed:.2f} seconds")
+            if not hide_output:
+                logging.info(f"STDOUT:\n{result.stdout}")
+                if result.stderr:
+                    logging.warning(f"STDERR:\n{result.stderr}")
+
+        return result
+
+    except (UnexpectedExit, SSHException) as e:
+        logging.error(f"Remote command failed: {e}")
+        if not warn:
+            raise
+        return e.result if hasattr(e, 'result') else None
+
 ```
 
 ## 4O Repo Classes
