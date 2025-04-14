@@ -1,9 +1,490 @@
-[Execute Local and Remote](#execute-local-and-remote)  
+[Execute Local and Remote G25](#execute-local-and-remote-g25)  
+[Execute Local and Remote general](#execute-local-and-remote-general)  
 [4O Repo Classes](#4o-repo-classes)  
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
 
-## Execute Local and Remote
+## Execute Local and Remote G25
+```python
+import logging
+import sys
+import os
+from fabric import task, Connection
+from fabric.runners import Result as FabricResult # For specific Fabric result type if needed
+from invoke import UnexpectedExit
+from invoke.context import Context
+from invoke.runners import Result as InvokeResult
+from io import StringIO
+import paramiko
+from paramiko.pkey import PKey # Import PKey base class
+from typing import Optional, Dict, Union, Tuple, List, Type
+
+# Configure logging to show timestamps and log level on STDOUT.
+# Consider adjusting level based on verbosity needs (e.g., logging.INFO)
+logging.basicConfig(
+    level=logging.DEBUG, # DEBUG can be verbose, INFO might be preferred
+    format='[%(asctime)s] %(levelname)s: %(message)s',
+    stream=sys.stdout
+)
+logger = logging.getLogger(__name__)
+
+# Define a more specific Result type hint if needed
+CommandResult = Union[InvokeResult, FabricResult]
+
+def _log_command_output(result: CommandResult, hide_output: bool):
+    """Helper function to log command stdout/stderr."""
+    # Log output only if not hidden. DEBUG level can be verbose.
+    # Consider logging only on failure or at INFO level if needed.
+    if not hide_output:
+        # Strip whitespace for cleaner logs, but be aware this modifies output slightly
+        stdout_log = result.stdout.strip()
+        stderr_log = result.stderr.strip()
+        if stdout_log:
+            logger.debug("Stdout:\n%s", stdout_log)
+        if stderr_log:
+            logger.debug("Stderr:\n%s", stderr_log)
+
+def _load_private_key_from_string(key_string: str) -> PKey:
+    """
+    Attempts to load a private key from a string using various Paramiko key types.
+
+    Args:
+        key_string: The private key content as a string.
+
+    Returns:
+        A loaded Paramiko PKey object.
+
+    Raises:
+        ValueError: If the key string cannot be loaded as any supported key type.
+    """
+    key_buffer = StringIO(key_string)
+    # List of Paramiko key classes to try
+    key_types_to_try: List[Tuple[Type[PKey], str]] = [
+        (paramiko.RSAKey, "RSA"),
+        (paramiko.DSSKey, "DSS"),
+        (paramiko.ECDSAKey, "ECDSA"),
+        (paramiko.Ed25519Key, "Ed25519"),
+    ]
+    last_exception: Optional[Exception] = None
+
+    for key_class, key_name in key_types_to_try:
+        try:
+            key_buffer.seek(0) # Reset buffer position for each attempt
+            pkey = key_class.from_private_key(key_buffer)
+            logger.info("Loaded private key as %s type from provided string.", key_name)
+            return pkey
+        except Exception as e:
+            # Log specific failure but continue trying other types
+            logger.debug("Failed to load key as %s type: %s", key_name, e)
+            last_exception = e # Store the last exception encountered
+
+    # If loop finishes without returning, loading failed
+    logger.error("Unable to load private key from string after trying all supported types.")
+    # Raise a generic error, potentially chaining the last specific exception
+    raise ValueError("Invalid or unsupported private key format provided in string.") from last_exception
+
+
+@task
+def local_cmd(
+    c: Context,
+    command: str,
+    warn: bool = False,
+    hide: bool = False,
+    cwd: Optional[str] = None,
+    env: Optional[Dict[str, str]] = None,
+    timeout: Optional[Union[int, float]] = None
+) -> InvokeResult:
+    """
+    Execute a command string locally using Invoke's run().
+
+    Parameters:
+        c (invoke.context.Context): The Invoke context.
+        command (str): The command string to execute locally.
+        warn (bool): If True, do not raise UnexpectedExit on command failure. Defaults to False.
+        hide (bool): If True, suppress command stdout/stderr from runner output. Defaults to False.
+                     Logging behavior depends on logger configuration.
+        cwd (Optional[str]): Working directory to execute the command in. Defaults to None.
+        env (Optional[Dict[str, str]]): Environment variables for the command. Defaults to None.
+        timeout (Optional[Union[int, float]]): Timeout (seconds) for command execution. Defaults to None (no timeout).
+
+    Returns:
+        invoke.runners.Result: An Invoke Result object containing exit code, stdout, stderr, etc.
+    """
+    logger.info("Preparing to execute local command: %s", command)
+    try:
+        result = c.run(
+            command,
+            warn=warn,
+            hide=hide, # Controls runner output, not logging directly
+            cwd=cwd,
+            env=env,
+            timeout=timeout,
+            # pty=True might be needed for some interactive commands
+        )
+        if result.ok:
+            logger.info("Local command succeeded (exit code %s)", result.return_code)
+        else:
+            # This path is usually hit only if warn=True
+            logger.warning("Local command finished with exit code %s", result.return_code)
+
+        _log_command_output(result, hide) # Log output based on hide flag
+        return result
+
+    except UnexpectedExit as ue:
+        # This exception is raised only if warn=False and the command fails
+        logger.error("Local command execution failed (exit code %s): %s", ue.result.return_code, command)
+        _log_command_output(ue.result, hide) # Log output even on failure
+        # No 'raise' here because warn=False is the default, run() raises it.
+        # If we caught it here, we'd need to re-raise if not warn.
+        # Let run() handle raising when warn=False. If warn=True, run() returns the result.
+        # The original code re-raised if not warn, which is redundant if run() already did.
+        # If warn=True, the original code returned ue.result, which is correct.
+        # Let's simplify: run() handles the exception raising based on 'warn'.
+        # This block might only be useful for *additional* logging before the exception propagates.
+        # Reverting to original logic for safety:
+        if not warn:
+             raise # Re-raise if warn is False, as run() would have done
+        return ue.result # Return result if warn is True
+
+    except Exception as e:
+        logger.exception("An unexpected error occurred while executing the local command '%s':", command)
+        raise # Re-raise unexpected exceptions
+
+
+@task
+def remote_cmd(
+    c: Context, # Fabric tasks still receive an Invoke Context
+    command: str,
+    host: str,
+    user: Optional[str] = None,
+    port: int = 22,
+    key_input: Optional[str] = None,
+    warn: bool = False,
+    hide: bool = False,
+    cwd: Optional[str] = None,
+    env: Optional[Dict[str, str]] = None,
+    connect_timeout: Optional[Union[int, float]] = 10, # Default connection timeout
+    command_timeout: Optional[Union[int, float]] = None # Default command timeout (no limit)
+) -> FabricResult:
+    """
+    Execute a command string on a remote host over SSH using Fabric's Connection.
+
+    Parameters:
+        c (invoke.context.Context): The Invoke context (required by @task, but not used internally for connection).
+        command (str): The remote command string to execute.
+        host (str): Remote host (hostname or IP address).
+        user (Optional[str]): Username for SSH connection. If None, Fabric tries defaults (e.g., local username).
+        port (int): SSH port. Defaults to 22.
+        key_input (Optional[str]): Private key source. Can be:
+            - A file path to the private key.
+            - The private key content itself (as a multi-line string starting with '-----BEGIN...').
+            - None: Fabric will attempt default discovery (e.g., SSH agent, ~/.ssh/config, common key files).
+            **Security Warning:** Passing raw key strings can be insecure (shell history, process lists).
+                                Prefer SSH agent or secure key files when possible.
+        warn (bool): If True, do not raise UnexpectedExit on command failure. Defaults to False.
+        hide (bool): If True, suppress command stdout/stderr from runner output. Defaults to False.
+                     Logging behavior depends on logger configuration.
+        cwd (Optional[str]): Remote working directory to execute the command in. Defaults to None (user's home dir).
+        env (Optional[Dict[str, str]]): Environment variables for the remote command. Defaults to None.
+        connect_timeout (Optional[Union[int, float]]): Timeout (seconds) for establishing the SSH connection. Defaults to 10.
+        command_timeout (Optional[Union[int, float]]): Timeout (seconds) for the remote command execution. Defaults to None (no timeout).
+
+    Returns:
+        fabric.runners.Result: A Fabric Result object containing exit code, stdout, stderr, connection info, etc.
+
+    Raises:
+        ValueError: If host is not specified or key_input is invalid.
+        paramiko.ssh_exception.AuthenticationException: On authentication failure.
+        invoke.exceptions.UnexpectedExit: If command fails and warn=False.
+        TimeoutError: If connection or command times out.
+        Exception: For other unexpected errors during connection or execution.
+    """
+    if not host:
+        raise ValueError("Remote host must be specified.")
+
+    # Build connection keyword arguments for Fabric's Connection
+    connection_kwargs: Dict[str, Union[str, PKey, List[str]]] = {}
+    if key_input:
+        key_input_stripped = key_input.strip()
+        # Check if it looks like a key string
+        if key_input_stripped.startswith("-----BEGIN"):
+            logger.info("Key input appears to be a key string. Attempting to load...")
+            # Security Note: Logging this is generally okay, but avoid logging the key itself.
+            try:
+                pkey_object = _load_private_key_from_string(key_input_stripped)
+                connection_kwargs["pkey"] = pkey_object
+                logger.info("Using provided key string for authentication.")
+            except ValueError as e:
+                logger.error("Failed to load private key from string: %s", e)
+                raise # Re-raise the specific loading error
+        else:
+            # Assume it's a file path
+            logger.info("Key input provided, assuming it's a file path: %s", key_input)
+            # Expand user path (e.g., ~/.ssh/id_rsa)
+            expanded_path = os.path.expanduser(key_input_stripped)
+            if not os.path.isfile(expanded_path):
+                raise ValueError(f"The provided key path does not exist or is not a file: {expanded_path}")
+            # Fabric expects key_filename as a list
+            connection_kwargs["key_filename"] = [expanded_path]
+            logger.info("Using key file '%s' for authentication.", expanded_path)
+    else:
+        logger.info("No explicit key input provided. Fabric will attempt default discovery (agent, config, common files).")
+        # Let Fabric handle default key discovery mechanisms if key_input is None
+
+    # Note: The 'c' context object is not used here for connection parameters,
+    # as all parameters are passed explicitly. It's present because @task requires it.
+
+    conn_params = {
+        'host': host,
+        'user': user,
+        'port': port,
+        'connect_timeout': connect_timeout,
+        'connect_kwargs': connection_kwargs,
+        # Add 'forward_agent=True' if you want to use SSH agent forwarding
+        # 'forward_agent': True,
+    }
+
+    logger.info("Attempting to connect to %s@%s:%s", user or 'default_user', host, port)
+
+    try:
+        # Use Connection as a context manager to ensure it's closed
+        with Connection(**conn_params) as conn:
+            logger.info("Connection established to %s. Executing remote command: %s", host, command)
+            result = conn.run(
+                command,
+                warn=warn,
+                hide=hide, # Controls runner output
+                cwd=cwd,
+                env=env,
+                timeout=command_timeout,
+                 # pty=True might be needed for some interactive commands
+            )
+
+            if result.ok:
+                logger.info("Remote command succeeded on %s (exit code %s)", host, result.return_code)
+            else:
+                # This path is usually hit only if warn=True
+                logger.warning("Remote command on %s finished with exit code %s", host, result.return_code)
+
+            _log_command_output(result, hide) # Log output based on hide flag
+            return result # Return the result object
+
+    except UnexpectedExit as ue:
+        # This exception is raised only if warn=False and the command fails
+        logger.error("Remote command execution failed on %s (exit code %s): %s", host, ue.result.return_code, command)
+        _log_command_output(ue.result, hide) # Log output even on failure
+        # Let run() handle raising when warn=False. If warn=True, run() returns the result.
+        # Reverting to original logic for safety:
+        if not warn:
+             raise # Re-raise if warn is False, as run() would have done
+        return ue.result # Return result if warn is True
+
+    except paramiko.ssh_exception.AuthenticationException as auth_e:
+        logger.error("Authentication failed when connecting to %s: %s", host, auth_e)
+        raise # Re-raise authentication errors
+
+    except TimeoutError as t_e:
+        # This can be raised by Connection() for connect_timeout or run() for command_timeout
+        logger.error("A timeout occurred while interacting with %s: %s", host, t_e)
+        raise # Re-raise timeout errors
+
+    except Exception as e:
+        # Catch other potential errors (e.g., network issues, SSH protocol errors)
+        logger.exception("An unexpected error occurred while connecting to or executing command on host %s:", host)
+        raise # Re-raise unexpected exceptions
+
+# Example usage (if run as a script, requires Fabric/Invoke setup)
+if __name__ == '__main__':
+    # This block is for demonstration; typically, these tasks are run via the 'fab' command-line tool.
+    # You would need a dummy context object to call these directly.
+    print("This script defines Fabric tasks. Run them using the 'fab' command-line tool.")
+    print("Example: fab local-cmd --command='echo hello'")
+    print("Example: fab remote-cmd --host='your_host' --user='your_user' --command='uname -a' --key-input='~/.ssh/id_rsa'")
+
+    # To make this runnable for basic testing (without full fab setup):
+    # from invoke import MockContext
+    # ctx = MockContext()
+    # try:
+    #     local_res = local_cmd(ctx, "echo 'Hello Local!'", hide=False)
+    #     print(f"Local result OK: {local_res.ok}")
+    #     # Need a real host/key setup for remote_cmd testing
+    # except Exception as ex:
+    #      print(f"An error occurred during direct call test: {ex}")
+
+```
+
+
+## Execute Local and Remote O4
+```python
+import logging
+import sys
+import os
+from fabric import task, Connection
+from invoke import UnexpectedExit
+from io import StringIO
+import paramiko
+
+# Configure logging to show timestamps and log level on STDOUT.
+logging.basicConfig(
+    level=logging.DEBUG,
+    format='[%(asctime)s] %(levelname)s: %(message)s',
+    stream=sys.stdout
+)
+logger = logging.getLogger(__name__)
+
+@task
+def local_cmd(c, command, warn=False, hide=False, cwd=None, env=None, timeout=None):
+    """
+    Execute a command string locally using Fabric/Invoke.
+
+    Parameters:
+        c (Context): Fabric context.
+        command (str): The command to execute locally.
+        warn (bool): If True, do not raise an exception on command failure.
+        hide (bool): Suppress command output.
+        cwd (str): Working directory in which to execute the command.
+        env (dict): Environment variables for the command.
+        timeout (int or float): Timeout for the command execution.
+
+    Returns:
+        Result: An Invoke Result object.
+    """
+    logger.info("Preparing to execute local command: %s", command)
+    try:
+        result = c.run(
+            command,
+            warn=warn,
+            hide=hide,
+            cwd=cwd,
+            env=env,
+            timeout=timeout
+        )
+        if result.ok:
+            logger.info("Local command succeeded (exit code %s)", result.return_code)
+        else:
+            logger.warning("Local command finished with exit code %s", result.return_code)
+        if not hide:
+            logger.debug("Stdout: %s", result.stdout.strip())
+            logger.debug("Stderr: %s", result.stderr.strip())
+        return result
+    except UnexpectedExit as ue:
+        logger.error("Local command execution failed (unexpected exit): %s", ue)
+        if not warn:
+            raise
+        return ue.result
+    except Exception as e:
+        logger.exception("An error occurred while executing the local command:")
+        raise
+
+@task
+def remote_cmd(c, command, host, user=None, port=22, key=None, warn=False,
+               hide=False, cwd=None, env=None, timeout=None):
+    """
+    Execute a command string on a remote host over SSH using Fabric's Connection.
+
+    Parameters:
+        c (Context): Fabric context.
+        command (str): The remote command to execute.
+        host (str): Remote host (hostname or IP).
+        user (str): Username for SSH connection.
+        port (int): SSH port (default 22).
+        key (str): Either a file path to the private key or the private key string itself.
+        warn (bool): If True, do not raise an exception on failure.
+        hide (bool): Suppress command output.
+        cwd (str): Remote working directory.
+        env (dict): Environment variables for the command.
+        timeout (int or float): Command and connection timeout in seconds.
+
+    Returns:
+        Result: A Fabric Result object containing command output and status.
+
+    Example usage:
+        fab remote-cmd --command="uname -a" --host="remote.example.com" --user="deploy" --key="-----BEGIN RSA PRIVATE KEY-----
+        ..."
+    """
+    if not host:
+        raise ValueError("Remote host must be specified.")
+
+    # Build connection kwargs.
+    connection_kwargs = {}
+    if key:
+        key = key.strip()
+        # If the key begins with the private key header, assume it's a key string.
+        if key.startswith("-----BEGIN"):
+            logger.info("Private key detected as string. Attempting to load key from provided string.")
+            key_buffer = StringIO(key)
+            pkey = None
+            try:
+                pkey = paramiko.RSAKey.from_private_key(key_buffer)
+                logger.info("Using RSA private key from provided string for authentication.")
+            except Exception as e_rsa:
+                logger.warning("Failed to load RSA key: %s", e_rsa)
+                key_buffer.seek(0)
+                try:
+                    pkey = paramiko.DSSKey.from_private_key(key_buffer)
+                    logger.info("Using DSS private key from provided string for authentication.")
+                except Exception as e_dss:
+                    logger.warning("Failed to load DSS key: %s", e_dss)
+                    key_buffer.seek(0)
+                    try:
+                        pkey = paramiko.ECDSAKey.from_private_key(key_buffer)
+                        logger.info("Using ECDSA private key from provided string for authentication.")
+                    except Exception as e_ecdsa:
+                        logger.warning("Failed to load ECDSA key: %s", e_ecdsa)
+                        key_buffer.seek(0)
+                        try:
+                            pkey = paramiko.Ed25519Key.from_private_key(key_buffer)
+                            logger.info("Using Ed25519 private key from provided string for authentication.")
+                        except Exception as e_ed25519:
+                            logger.exception("Unable to load private key from provided string.")
+                            raise e_ed25519
+            connection_kwargs["pkey"] = pkey
+        else:
+            # Otherwise, assume `key` is a file path.
+            if not os.path.isfile(key):
+                raise ValueError("The provided key value is not a valid file path: " + key)
+            connection_kwargs["key_filename"] = key
+
+    # Create the SSH Connection object with optional connect_timeout.
+    conn = Connection(
+        host=host,
+        user=user,
+        port=port,
+        connect_timeout=timeout if timeout else None,
+        connect_kwargs=connection_kwargs
+    )
+    logger.info("Connecting to remote host %s as %s on port %s",
+                host, user if user else 'default user', port)
+    try:
+        logger.info("Executing remote command on %s: %s", host, command)
+        result = conn.run(
+            command,
+            warn=warn,
+            hide=hide,
+            cwd=cwd,
+            env=env,
+            timeout=timeout
+        )
+        if result.ok:
+            logger.info("Remote command executed successfully on %s (exit code %s)", host, result.return_code)
+        else:
+            logger.warning("Remote command on %s finished with exit code %s", host, result.return_code)
+        if not hide:
+            logger.debug("Remote stdout: %s", result.stdout.strip())
+            logger.debug("Remote stderr: %s", result.stderr.strip())
+        return result
+    except UnexpectedExit as ue:
+        logger.error("Remote command execution failed on host %s (unexpected exit): %s", host, ue)
+        if not warn:
+            raise
+        return ue.result
+    except Exception as e:
+        logger.exception("An unexpected error occurred while executing remote command on host %s:", host)
+        raise
+
+```
+
+## Execute Local and Remote general
 ```python
 import time
 import logging
