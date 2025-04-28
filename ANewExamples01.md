@@ -1,8 +1,289 @@
+[O4 rel try](#o4-rel-try)
 [Execute Local and Remote G25](#execute-local-and-remote-g25)  
 [Execute Local and Remote general](#execute-local-and-remote-general)  
 [4O Repo Classes](#4o-repo-classes)  
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
+
+## O4 rel try
+```python
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+release_tool.py
+
+This script fetches and pulls the remote branch into the local "staging" Git repository,
+identifies commits present remotely but not locally, and then applies those staged files
+to the real filesystem. It creates backups for any modified or removed files, and collects
+diffs per committer to send summary emails after applying all changes. It also sends an HTML
+summary to the release manager.
+
+Supports a dry-run mode to simulate the release without making changes.
+
+Dependencies:
+  - pygments
+  - jinja2
+
+Usage:
+    python release_tool.py [--repo-path PATH] [--real-path PATH] [--backup-path PATH]
+                            [--branch BRANCH] [--dry-run]
+
+Overall goals of this release system:
+- Ensure one-to-one correspondence between staging and real directories (excluding work/log/backup dirs).
+- Safely apply changes with backups and logging to allow rollback and audit.
+- Notify each committer of their applied changes with syntax-highlighted diffs in HTML.
+- Provide an HTML summary (no diffs) for the release manager.
+- Provide hooks for pre- and post-release steps.
+"""
+import os
+import shutil
+import logging
+from datetime import datetime
+from collections import defaultdict
+from git import Repo
+
+# Email + templating libs
+from pygments import highlight
+from pygments.lexers import DiffLexer
+from pygments.formatters import HtmlFormatter
+from jinja2 import Environment, select_autoescape
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+import smtplib
+
+# -----------------------------------------------------------------------------
+# Configuration
+# -----------------------------------------------------------------------------
+RELEASE_MANAGER_EMAIL = "release.manager@example.com"
+
+# Setup Jinja2 environment
+env = Environment(autoescape=select_autoescape(['html', 'xml']))
+# Basic HTML templates
+COMMITTER_TEMPLATE = env.from_string(
+    """
+    <html>
+      <head>
+        <style>{{ style }}</style>
+      </head>
+      <body>
+        <h2>Release Summary</h2>
+        {% for patch in patches %}
+          <div class="commit">
+            <h3>Commit: {{ patch.sha }}</h3>
+            <p>Author: {{ patch.author }}<br>Message: {{ patch.message }}</p>
+            <div class="highlighted">{{ patch.html|safe }}</div>
+            <hr>
+          </div>
+        {% endfor %}
+      </body>
+    </html>
+    """
+)
+MANAGER_TEMPLATE = env.from_string(
+    """
+    <html>
+      <head>
+        <style>
+          body { font-family: sans-serif; }
+          ul { list-style: none; padding: 0; }
+          li { margin: 5px 0; }
+          .added { color: green; }
+          .deleted { color: red; text-decoration: line-through; }
+          .modified { color: orange; }
+          .renamed { color: blue; }
+        </style>
+      </head>
+      <body>
+        <h2>Release Manager Summary</h2>
+        <ul>
+          {% for change in changes %}
+            <li class="{{ change.type|lower }}">
+              <strong>{{ change.type }}</strong> {{ change.path }}
+            </li>
+          {% endfor %}
+        </ul>
+      </body>
+    </html>
+    """
+)
+
+# -----------------------------------------------------------------------------
+# Stub hooks for extensibility
+# -----------------------------------------------------------------------------
+def pre_release():
+    """Hook before applying changes (e.g., enter maintenance mode)."""
+    logging.info("Running pre-release tasks...")
+    # TODO: implement pre-release actions
+
+
+def post_release():
+    """Hook after applying changes (e.g., health checks, notifications)."""
+    logging.info("Running post-release tasks...")
+    # TODO: implement post-release actions
+
+
+def send_email_stub(to_address, subject, html_body, plain_body=None):
+    """Stub to send HTML emails (replace with actual mailer)."""
+    logging.info(f"[EMAIL STUB] To: {to_address}, Subject: {subject}")
+    print(f"--- EMAIL to: {to_address}\nSubject: {subject}\n")
+    print(html_body)
+    print("\n" + "-"*60)
+
+# -----------------------------------------------------------------------------
+# Core release logic
+# -----------------------------------------------------------------------------
+def apply_remote_commits(repo_path, real_path, backup_path, branch_name, dry_run=False):
+    """
+    Fetch and pull remote branch into staging, then apply changes to real filesystem.
+
+    :param repo_path: Path to staging Git repo
+    :param real_path: Path to real filesystem root
+    :param backup_path: Path to store backups
+    :param branch_name: Branch to release
+    :param dry_run: If True, simulate changes without applying
+    """
+    repo = Repo(repo_path)
+    origin = repo.remotes.origin
+
+    logging.info("Fetching updates from remote origin...")
+    origin.fetch()
+
+    remote_ref = repo.refs[f"origin/{branch_name}"]
+
+    # Identify commits new to local
+    local_sha = repo.head.commit.hexsha
+    remote_sha = remote_ref.commit.hexsha
+    rev_range = f"{local_sha}..{remote_sha}"
+    commits = list(repo.iter_commits(rev_range))
+    commits.reverse()
+    logging.info(f"Found {len(commits)} new commit(s) to apply.")
+
+    # Optional reset
+    if dry_run:
+        logging.info("Dry-run mode: skipping staging reset")
+    else:
+        logging.info(f"Resetting staging to origin/{branch_name} ({remote_sha})...")
+        repo.git.reset('--hard', f'origin/{branch_name}')
+
+    committer_changes = defaultdict(list)
+    all_changes = []
+
+    formatter = HtmlFormatter(noclasses=True, linenos=False)
+    style_defs = formatter.get_style_defs('.highlight')
+
+    subject_prefix = "[DRY RUN] " if dry_run else ""
+
+    # Apply commits
+    for commit in commits:
+        author = commit.author.email or commit.author.name
+        if not commit.parents:
+            continue
+        parent = commit.parents[0]
+        diffs = commit.diff(parent, create_patch=True)
+        for diff in diffs:
+            rel_path = diff.b_path or diff.a_path
+            staging_file = os.path.join(repo_path, rel_path)
+            real_file = os.path.join(real_path, rel_path)
+            timestamp = datetime.utcnow().strftime('%Y%m%d%H%M%S')
+            backup_file = os.path.join(backup_path, f"{rel_path}.{commit.hexsha}.{timestamp}.bak")
+            os.makedirs(os.path.dirname(backup_file), exist_ok=True)
+            ctype = diff.change_type
+
+            # Simulation logging
+            if dry_run:
+                logging.info(f"[DRY RUN] Would process {ctype} on {rel_path}")
+
+            # Execute or simulate filesystem change
+            if ctype == 'A':
+                if not dry_run:
+                    os.makedirs(os.path.dirname(real_file), exist_ok=True)
+                    shutil.copy2(staging_file, real_file, follow_symlinks=True)
+                patch_html = f"<p class='added'><strong>Added:</strong> {rel_path}</p>"
+                change_desc = {'type': 'Added', 'path': rel_path}
+
+            elif ctype == 'M':
+                if not dry_run:
+                    if os.path.exists(real_file): shutil.copy2(real_file, backup_file)
+                    shutil.copy2(staging_file, real_file)
+                raw_patch = diff.diff.decode('utf-8', errors='ignore')
+                patch_html = highlight(raw_patch, DiffLexer(), formatter)
+                change_desc = {'type': 'Modified', 'path': rel_path}
+
+            elif ctype == 'D':
+                if not dry_run and os.path.exists(real_file):
+                    shutil.copy2(real_file, backup_file)
+                    os.remove(real_file)
+                patch_html = f"<p class='deleted'><strong>Deleted:</strong> {rel_path}</p>"
+                change_desc = {'type': 'Deleted', 'path': rel_path}
+
+            elif ctype == 'R':
+                old = diff.a_path; new = diff.b_path
+                old_real = os.path.join(real_path, old)
+                new_real = os.path.join(real_path, new)
+                if not dry_run and os.path.exists(old_real):
+                    shutil.copy2(old_real, backup_file)
+                    os.makedirs(os.path.dirname(new_real), exist_ok=True)
+                    os.rename(old_real, new_real)
+                patch_html = f"<p class='renamed'><strong>Renamed:</strong> {old} → {new}</p>"
+                change_desc = {'type': 'Renamed', 'path': f"{old} → {new}"}
+
+            else:
+                patch_html = f"<p><strong>Unknown change:</strong> {rel_path}</p>"
+                change_desc = {'type': 'Unknown', 'path': rel_path}
+
+            committer_changes[author].append({
+                'sha': commit.hexsha,
+                'author': commit.author.name,
+                'message': commit.message.strip(),
+                'html': patch_html
+            })
+            all_changes.append(change_desc)
+
+    # Send per-committer emails
+    for author, patches in committer_changes.items():
+        subject = f"{subject_prefix}Release Summary: {len(patches)} change(s) applied"
+        html_body = COMMITTER_TEMPLATE.render(style=style_defs, patches=patches)
+        send_email_stub(author, subject, html_body)
+
+    # Send summary to release manager (no diffs)
+    manager_subject = f"{subject_prefix}Release Manager: {len(all_changes)} total change(s) applied"
+    manager_body = MANAGER_TEMPLATE.render(changes=all_changes)
+    send_email_stub(RELEASE_MANAGER_EMAIL, manager_subject, manager_body)
+
+# -----------------------------------------------------------------------------
+# CLI argument parsing
+# -----------------------------------------------------------------------------
+def parse_args():
+    import argparse
+    parser = argparse.ArgumentParser(
+        description="Release tool: pull remote, apply to real filesystem, backup & notify."
+    )
+    parser.add_argument("--repo-path", default="staging", help="Path to staging repo")
+    parser.add_argument("--real-path", default="real", help="Path to real filesystem")
+    parser.add_argument("--backup-path", default="backup", help="Path for backups")
+    parser.add_argument("--branch", default="main", help="Branch to release")
+    parser.add_argument("--dry-run", action="store_true", help="Simulate release without applying changes")
+    return parser.parse_args()
+
+if __name__ == '__main__':
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s [%(levelname)s] %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    )
+    args = parse_args()
+    pre_release()
+    apply_remote_commits(
+        repo_path=args.repo_path,
+        real_path=args.real_path,
+        backup_path=args.backup_path,
+        branch_name=args.branch,
+        dry_run=args.dry_run
+    )
+    post_release()
+
+
+```
 
 ## Execute Local and Remote G25
 ```python
