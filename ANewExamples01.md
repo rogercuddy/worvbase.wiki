@@ -5,6 +5,99 @@
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
 
+## File copy with backup
+```python
+import os
+import stat
+import shutil
+import datetime
+from pathlib import Path
+
+def copy_file_with_backup(
+    src: str,
+    dest: str,
+    backup_dir: str = None
+) -> None:
+    """
+    Copy a file from src → dest, with optional backup, owner‐writability fix,
+    and shebang→executable logic.
+    
+    :param src: Path to the source file.
+    :param dest: Path to the destination file.
+    :param backup_dir: If given, existing dest files are first copied here.
+    :raises FileNotFoundError, PermissionError, ValueError
+    """
+    src_path = Path(src)
+    dest_path = Path(dest)
+
+    # Safety checks
+    if not src_path.exists() or not src_path.is_file():
+        raise FileNotFoundError(f"Source not found or not a file: {src}")
+    if src_path.resolve() == dest_path.resolve():
+        raise ValueError("Source and destination refer to the same file.")
+
+    # Ensure destination directory exists
+    dest_parent = dest_path.parent
+    dest_parent.mkdir(parents=True, exist_ok=True)
+
+    # Backup existing dest if requested
+    if backup_dir and dest_path.exists():
+        bdir = Path(backup_dir)
+        bdir.mkdir(parents=True, exist_ok=True)
+
+        # Build a backup filename, avoid clobber
+        base = dest_path.name
+        backup_target = bdir / base
+        if backup_target.exists():
+            ts = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+            backup_target = bdir / f"{base}.{ts}"
+        shutil.copy2(dest_path, backup_target)
+
+    # On Unix, check ownership & writability of dir+file
+    is_unix = os.name != 'nt'
+    orig_dir_mode = orig_file_mode = None
+
+    if is_unix and dest_path.exists():
+        st_dir = dest_parent.stat()
+        st_file = dest_path.stat()
+        me = os.geteuid()
+
+        # Record original modes
+        orig_dir_mode = stat.S_IMODE(st_dir.st_mode)
+        orig_file_mode = stat.S_IMODE(st_file.st_mode)
+
+        # If I own the directory but it's not owner-writable, add write bit
+        if st_dir.st_uid == me and not (orig_dir_mode & stat.S_IWUSR):
+            os.chmod(dest_parent, orig_dir_mode | stat.S_IWUSR)
+
+        # If I own the existing file but it's not owner-writable, add write bit
+        if st_file.st_uid == me and not (orig_file_mode & stat.S_IWUSR):
+            os.chmod(dest_path, orig_file_mode | stat.S_IWUSR)
+
+    # Perform the copy (preserves metadata: mode, mtime, etc.)
+    shutil.copy2(src_path, dest_path)
+
+    # Restore directory + file permissions if we changed them
+    if is_unix and orig_dir_mode is not None:
+        os.chmod(dest_parent, orig_dir_mode)
+        # For file, use the *original* dest perms, not the source perms
+        os.chmod(dest_path, orig_file_mode)
+
+    # Finally: if the new file starts with a shebang, ensure execute bit
+    try:
+        with open(dest_path, 'rb') as f:
+            first_two = f.read(2)
+        if first_two == b'#!' and os.name != 'nt':
+            st = dest_path.stat()
+            mode = stat.S_IMODE(st.st_mode)
+            if not (mode & stat.S_IXUSR):
+                os.chmod(dest_path, mode | stat.S_IXUSR)
+    except (OSError, IOError):
+        # If we can't read it, just skip shebang logic
+        pass
+
+```
+
 ## O4 rel try
 ```python
 #!/usr/bin/env python3
