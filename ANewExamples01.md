@@ -1,3 +1,4 @@
+[String Complexity Check](#string-complexity-check)  
 [File Copy w/Backup](#file-copy-with-backup)  
 [O4 rel try](#o4-rel-try)  
 [Execute Local and Remote G25](#execute-local-and-remote-g25)  
@@ -5,6 +6,155 @@
 [4O Repo Classes](#4o-repo-classes)  
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
+
+## String Complexity Check
+```python
+import string
+
+def check_string_complexity(input_string):
+    """
+    Verifies that a string contains at least 3 of the following character categories:
+    - Lowercase characters (a-z)
+    - Uppercase characters (A-Z)
+    - Numeric characters (0-9)
+    - Special characters ('-~"#$%&()*,./;:?@[]`{|}~+<=>)
+
+    Args:
+        input_string (str): The string to be checked.
+
+    Returns:
+        bool: True if the string meets the complexity criteria, False otherwise.
+    """
+    if not isinstance(input_string, str):
+        raise TypeError("Input must be a string.")
+
+    # Define character sets
+    lowercase_chars = set(string.ascii_lowercase)
+    uppercase_chars = set(string.ascii_uppercase)
+    numeric_chars = set(string.digits)
+    # Note: The prompt's special characters are slightly different from string.punctuation.
+    # Using the exact list from the prompt.
+    special_chars = set('-~"#$%&()*,./;:?@[]`{|}~+<=>')
+
+    # Initialize flags for each category
+    has_lowercase = False
+    has_uppercase = False
+    has_numeric = False
+    has_special = False
+
+    # Iterate through the input string once to check for character types
+    for char in input_string:
+        if char in lowercase_chars:
+            has_lowercase = True
+        elif char in uppercase_chars:
+            has_uppercase = True
+        elif char in numeric_chars:
+            has_numeric = True
+        elif char in special_chars:
+            has_special = True
+
+    # Count how many categories are present
+    categories_found = 0
+    if has_lowercase:
+        categories_found += 1
+    if has_uppercase:
+        categories_found += 1
+    if has_numeric:
+        categories_found += 1
+    if has_special:
+        categories_found += 1
+
+    # Return True if at least 3 categories are found
+    return categories_found >= 3
+
+# --- Explanation of the Code ---
+
+# 1. Import `string` module:
+#    - `string.ascii_lowercase`: A string containing all lowercase letters 'abcdefghijklmnopqrstuvwxyz'.
+#    - `string.ascii_uppercase`: A string containing all uppercase letters 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.
+#    - `string.digits`: A string containing all digits '0123456789'.
+#    We convert these to sets for efficient `in` checks.
+
+# 2. Function Definition `check_string_complexity(input_string)`:
+#    - Takes one argument: `input_string`, which is the string to be validated.
+#    - Includes a docstring explaining its purpose, arguments, and return value.
+
+# 3. Type Checking:
+#    - `if not isinstance(input_string, str): raise TypeError("Input must be a string.")`
+#    - This is a good practice to ensure the function receives the correct input type.
+
+# 4. Define Character Sets:
+#    - `lowercase_chars = set(string.ascii_lowercase)`
+#    - `uppercase_chars = set(string.ascii_uppercase)`
+#    - `numeric_chars = set(string.digits)`
+#    - `special_chars = set('-~"#$%&()*,./;:?@[]`{|}~+<=>')`
+#    - Using sets (`set()`) for these character groups allows for very fast membership testing (checking if a character `is in` the set).
+#    - The `special_chars` set is defined explicitly as per your requirements.
+
+# 5. Initialize Category Flags:
+#    - `has_lowercase = False`
+#    - `has_uppercase = False`
+#    - `has_numeric = False`
+#    - `has_special = False`
+#    - These boolean flags will be set to `True` if at least one character from the respective category is found in the `input_string`.
+
+# 6. Iterate and Check Characters:
+#    - `for char in input_string:`: The code iterates through each character of the input string.
+#    - `if char in lowercase_chars: has_lowercase = True`: If the character is a lowercase letter, set `has_lowercase` to `True`.
+#    - Similar checks are done for uppercase, numeric, and special characters.
+#    - This approach is efficient because we only need to find one character of each type. Once a flag is `True`, it remains `True`.
+
+# 7. Count Categories Found:
+#    - `categories_found = 0`
+#    - `if has_lowercase: categories_found += 1` (and so on for other flags)
+#    - This part sums up how many of the four categories were actually present in the string.
+
+# 8. Return Result:
+#    - `return categories_found >= 3`
+#    - The function returns `True` if the number of found categories is three or more, and `False` otherwise.
+
+# --- Example Usage ---
+if __name__ == "__main__":
+    print("--- Testing the check_string_complexity function ---")
+
+    # Test cases
+    test_strings = {
+        "abc": False,                          # Only lowercase
+        "ABC": False,                          # Only uppercase
+        "123": False,                          # Only numeric
+        "###": False,                          # Only special
+        "abC": False,                          # Lowercase, Uppercase (2 categories)
+        "aB1": True,                           # Lowercase, Uppercase, Numeric (3 categories)
+        "ABc#": True,                          # Lowercase, Uppercase, Special (3 categories) - assuming # is special
+        "a1#": True,                           # Lowercase, Numeric, Special (3 categories)
+        "A1#": True,                           # Uppercase, Numeric, Special (3 categories)
+        "abC1#": True,                         # All 4 categories
+        "Weak": False,                         # Uppercase, Lowercase (2 categories)
+        "Stronger1": True,                     # Uppercase, Lowercase, Numeric (3 categories)
+        "VeryStrong!": True,                   # Uppercase, Lowercase, Numeric (assuming ! is special, but we use the defined list)
+        "VeryStrong@": True,                   # Uppercase, Lowercase, Special (3 categories)
+        "Password123": True,                   # Uppercase, Lowercase, Numeric (3 categories)
+        "Passw@rd1": True,                     # Uppercase, Lowercase, Special, Numeric (4 categories)
+        "p@1": True,                           # Lowercase, Special, Numeric (3 categories)
+        "": False,                             # Empty string
+        "  ": False,                           # String with only spaces (not in any category)
+        "test with spaces 1": True,            # Lowercase, Numeric (spaces are not special here) - needs one more
+        "Test With Spaces 1": True,            # Uppercase, Lowercase, Numeric (3 categories)
+        "Test-With-Spaces-1": True,            # Uppercase, Lowercase, Special, Numeric (4 categories)
+    }
+
+    for s, expected in test_strings.items():
+        result = check_string_complexity(s)
+        print(f"String: '{s}'")
+        print(f"  Expected: {expected}, Got: {result} -> {'Correct' if result == expected else 'Incorrect'}")
+        print("-" * 20)
+
+    # Example with invalid input type
+    try:
+        check_string_complexity(123)
+    except TypeError as e:
+        print(f"Testing invalid input: {e}")
+```
 
 ## File copy with backup
 ```python
