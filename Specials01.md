@@ -296,314 +296,301 @@ The example `config_manager.py` shows how to implement both. You can choose one 
 
 
 ## PW Complexity
-Gem 2.5P
-Here are some flourishes I'll consider:
-1.  **`argparse` for robust command-line argument handling.**
-2.  **`secrets` module for cryptographically secure random generation.**
-3.  **`getpass` module for securely prompting for a password during verification if not provided as an argument.**
-4.  **Clear, colored output (using ANSI escape codes) for better readability (e.g., green for success, red for failure).**
-5.  **Detailed feedback on why a password fails verification.**
-6.  **A shebang (`#!/usr/bin/env python3`) and executable permissions hint.**
-7.  **Option to copy the generated password to the clipboard (using `xclip` or `xsel`, common on Linux).** This adds a dependency but is very user-friendly. I'll make it optional and check for the tool.
 
 ```python
 #!/usr/bin/env python3
 
 import argparse
+import random
 import string
-import secrets
-import re
 import sys
-import getpass
-import subprocess # For clipboard functionality
 
 # --- Configuration ---
-MIN_LEN = 25
-MAX_LEN = 35
-REQUIRED_CONDITIONS = 3
+MIN_LENGTH = 25
+REQUIRED_CHARACTER_SETS = 3
 
-LOWERCASE_CHARS = string.ascii_lowercase
-UPPERCASE_CHARS = string.ascii_uppercase
-NUMERIC_CHARS = string.digits
-SPECIAL_CHARS = "-~#%()*,./;:?[]`{|}+<=>" # Your provided set
-
-ALL_CHAR_SETS = {
-    "lowercase": LOWERCASE_CHARS,
-    "uppercase": UPPERCASE_CHARS,
-    "numeric": NUMERIC_CHARS,
-    "special": SPECIAL_CHARS,
+CHAR_SETS = {
+    "uppercase": string.ascii_uppercase,
+    "lowercase": string.ascii_lowercase,
+    "numeric": string.digits,
+    "special": "!@#$%^&*()_+-=[]{}|;:'\",.<>/?~"
 }
-CHAR_SET_NAMES = list(ALL_CHAR_SETS.keys())
 
-# --- ANSI Colors for output ---
+
+# --- Color definitions (for Linux terminals) ---
 class Colors:
     GREEN = '\033[92m'
     RED = '\033[91m'
     YELLOW = '\033[93m'
     BLUE = '\033[94m'
-    ENDC = '\033[0m'
+    MAGENTA = '\033[95m'
+    CYAN = '\033[96m'
+    WHITE = '\033[97m'
     BOLD = '\033[1m'
+    UNDERLINE = '\033[4m'
+    ENDC = '\033[0m'  # Resets all attributes
 
-def cprint(color, message, bold=False):
-    """Prints a colored message."""
-    prefix = Colors.BOLD if bold else ""
-    print(f"{prefix}{color}{message}{Colors.ENDC}")
+    @staticmethod
+    def supports_color():
+        """Check if the terminal supports colors."""
+        return sys.stdout.isatty() and sys.platform.startswith("linux")
 
-# --- Helper Functions ---
-def check_clipboard_tool():
-    """Checks if xclip or xsel is available."""
-    for tool in ["xclip -selection clipboard", "xsel --clipboard --input"]:
-        try:
-            subprocess.run(tool.split()[0], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            return tool # Return the command if found
-        except (subprocess.CalledProcessError, FileNotFoundError):
-            continue
-    return None
+    @staticmethod
+    def colorize(text, color_code):
+        if Colors.supports_color():
+            return f"{color_code}{text}{Colors.ENDC}"
+        return text
 
-CLIPBOARD_COMMAND = check_clipboard_tool()
 
-def copy_to_clipboard(text):
-    """Copies text to the system clipboard using xclip or xsel."""
-    if not CLIPBOARD_COMMAND:
-        cprint(Colors.YELLOW, "Clipboard tool (xclip or xsel) not found. Cannot copy to clipboard.")
-        return False
-    try:
-        if "xclip" in CLIPBOARD_COMMAND:
-            process = subprocess.Popen(CLIPBOARD_COMMAND.split(), stdin=subprocess.PIPE, text=True)
-        else: # xsel
-            process = subprocess.Popen(CLIPBOARD_COMMAND.split(), stdin=subprocess.PIPE, text=True)
-        process.communicate(input=text)
-        cprint(Colors.GREEN, "Password copied to clipboard!")
-        return True
-    except Exception as e:
-        cprint(Colors.RED, f"Failed to copy to clipboard: {e}")
-        return False
-
-# --- Core Logic ---
-def generate_password(length=None, num_conditions=REQUIRED_CONDITIONS):
-    """Generates a password meeting the criteria."""
-    if length is None:
-        length = secrets.choice(range(MIN_LEN, MAX_LEN + 1))
-    elif not (MIN_LEN <= length <= MAX_LEN):
-        raise ValueError(f"Length must be between {MIN_LEN} and {MAX_LEN}.")
-
-    if not (1 <= num_conditions <= len(ALL_CHAR_SETS)):
-        raise ValueError(f"Number of conditions must be between 1 and {len(ALL_CHAR_SETS)}.")
-
-    password_chars = []
-
-    # 1. Choose which character sets to use (ensure `num_conditions` are met)
-    chosen_set_names = secrets.sample(CHAR_SET_NAMES, k=num_conditions)
-    
-    # 2. Ensure at least one character from each chosen set
-    for set_name in chosen_set_names:
-        password_chars.append(secrets.choice(ALL_CHAR_SETS[set_name]))
-
-    # 3. Fill the rest of the password length
-    #    The pool for filling should ideally be all available characters
-    #    or at least the union of the chosen sets to maintain diversity.
-    #    Using union of chosen sets for simplicity and to guarantee the conditions.
-    fill_pool = "".join(ALL_CHAR_SETS[name] for name in chosen_set_names)
-    # If we want more variety, we could use all characters:
-    # fill_pool = "".join(ALL_CHAR_SETS.values())
-    # However, this might dilute the "at least 3 categories" if one category is overrepresented by chance.
-    # Sticking to chosen sets ensures the spirit of the requirement.
-
-    remaining_length = length - len(password_chars)
-    for _ in range(remaining_length):
-        password_chars.append(secrets.choice(fill_pool))
-
-    # 4. Shuffle to make it less predictable
-    secrets.SystemRandom().shuffle(password_chars)
-    
-    return "".join(password_chars)
-
+# --- Password Verification Logic ---
 def verify_password(password):
-    """Verifies if a password meets the criteria. Returns (is_valid, messages_list)."""
-    messages = []
-    is_valid = True
+    """
+    Verifies a password against the defined criteria.
+
+    Args:
+        password (str): The password to verify.
+
+    Returns:
+        tuple: (bool, list) where bool is True if all criteria are met,
+               and list contains messages about unmet criteria.
+    """
+    criteria_met = True
+    unmet_criteria = []
 
     # 1. Check length
-    if not (MIN_LEN <= len(password) <= MAX_LEN):
-        messages.append(f"{Colors.RED}✗ Length: FAILED (must be between {MIN_LEN} and {MAX_LEN} characters). Found: {len(password)}")
-        is_valid = False
+    if len(password) < MIN_LENGTH:
+        criteria_met = False
+        unmet_criteria.append(
+            f"{Colors.colorize('Length:', Colors.RED)} Must be at least {MIN_LENGTH} characters. (Found: {len(password)})"
+        )
     else:
-        messages.append(f"{Colors.GREEN}✓ Length: PASSED ({len(password)} characters)")
+        unmet_criteria.append(
+            f"{Colors.colorize('Length:', Colors.GREEN)} Meets minimum length of {MIN_LENGTH} characters. (Found: {len(password)})"
+        )
 
-    # 2. Check character type conditions
-    conditions_met_count = 0
-    
-    if re.search(f"[{re.escape(LOWERCASE_CHARS)}]", password):
-        conditions_met_count += 1
-        messages.append(f"{Colors.GREEN}✓ Contains lowercase letters (a-z)")
-    else:
-        messages.append(f"{Colors.RED}✗ Contains lowercase letters (a-z): FAILED")
+    # 2. Check character sets
+    present_sets_count = 0
+    sets_status = []
 
-    if re.search(f"[{re.escape(UPPERCASE_CHARS)}]", password):
-        conditions_met_count += 1
-        messages.append(f"{Colors.GREEN}✓ Contains uppercase letters (A-Z)")
+    if any(c in CHAR_SETS["uppercase"] for c in password):
+        present_sets_count += 1
+        sets_status.append(f"{Colors.colorize('✓ Uppercase characters', Colors.GREEN)} present.")
     else:
-        messages.append(f"{Colors.RED}✗ Contains uppercase letters (A-Z): FAILED")
+        sets_status.append(f"{Colors.colorize('✗ Uppercase characters', Colors.RED)} missing.")
 
-    if re.search(f"[{re.escape(NUMERIC_CHARS)}]", password):
-        conditions_met_count += 1
-        messages.append(f"{Colors.GREEN}✓ Contains numeric characters (0-9)")
+    if any(c in CHAR_SETS["lowercase"] for c in password):
+        present_sets_count += 1
+        sets_status.append(f"{Colors.colorize('✓ Lowercase characters', Colors.GREEN)} present.")
     else:
-        messages.append(f"{Colors.RED}✗ Contains numeric characters (0-9): FAILED")
+        sets_status.append(f"{Colors.colorize('✗ Lowercase characters', Colors.RED)} missing.")
 
-    if re.search(f"[{re.escape(SPECIAL_CHARS)}]", password):
-        conditions_met_count += 1
-        messages.append(f"{Colors.GREEN}✓ Contains special characters ({SPECIAL_CHARS})")
+    if any(c in CHAR_SETS["numeric"] for c in password):
+        present_sets_count += 1
+        sets_status.append(f"{Colors.colorize('✓ Numeric characters', Colors.GREEN)} present.")
     else:
-        messages.append(f"{Colors.RED}✗ Contains special characters ({SPECIAL_CHARS}): FAILED")
+        sets_status.append(f"{Colors.colorize('✗ Numeric characters', Colors.RED)} missing.")
 
-    if conditions_met_count < REQUIRED_CONDITIONS:
-        messages.append(f"{Colors.RED}✗ Character types: FAILED (met {conditions_met_count} of {REQUIRED_CONDITIONS} required conditions)")
-        is_valid = False
+    if any(c in CHAR_SETS["special"] for c in password):
+        present_sets_count += 1
+        sets_status.append(f"{Colors.colorize('✓ Special characters', Colors.GREEN)} present.")
     else:
-        messages.append(f"{Colors.GREEN}✓ Character types: PASSED (met {conditions_met_count} conditions)")
-        
-    return is_valid, messages
+        sets_status.append(f"{Colors.colorize('✗ Special characters', Colors.RED)} missing.")
+
+    unmet_criteria.extend(sets_status)
+
+    if present_sets_count < REQUIRED_CHARACTER_SETS:
+        criteria_met = False
+        unmet_criteria.append(
+            f"{Colors.colorize(f'Character Sets:', Colors.RED)} Requires at least {REQUIRED_CHARACTER_SETS} of 4 character sets. (Found: {present_sets_count})"
+        )
+    else:
+        unmet_criteria.append(
+            f"{Colors.colorize(f'Character Sets:', Colors.GREEN)} Meets requirement of at least {REQUIRED_CHARACTER_SETS} of 4 character sets. (Found: {present_sets_count})"
+        )
+
+    return criteria_met, unmet_criteria
+
+
+# --- Password Generation Logic ---
+def generate_password(length=MIN_LENGTH):
+    """
+    Generates a password that meets the defined criteria.
+
+    Args:
+        length (int): The desired length of the password. Must be >= MIN_LENGTH.
+
+    Returns:
+        str: A generated password, or None if generation fails unexpectedly.
+    """
+    if length < MIN_LENGTH:
+        raise ValueError(f"Desired length {length} is less than minimum required {MIN_LENGTH}")
+
+    for _ in range(100):  # Attempt a few times to ensure criteria are met, just in case of edge random cases
+        password_chars = []
+        all_available_chars = "".join(CHAR_SETS.values())
+
+        # Ensure at least REQUIRED_CHARACTER_SETS are included
+        chosen_set_keys = random.sample(list(CHAR_SETS.keys()), k=REQUIRED_CHARACTER_SETS)
+
+        # Add one character from each of the chosen required sets
+        for key in chosen_set_keys:
+            password_chars.append(random.choice(CHAR_SETS[key]))
+
+        # Fill the rest of the password length
+        remaining_length = length - len(password_chars)
+        for _ in range(remaining_length):
+            password_chars.append(random.choice(all_available_chars))
+
+        # Shuffle thoroughly to mix the characters
+        random.shuffle(password_chars)
+        generated_pass = "".join(password_chars)
+
+        # Verify the generated password (should usually pass)
+        is_valid, _ = verify_password(generated_pass)
+        if is_valid and len(generated_pass) == length:  # Double check length due to shuffle/sampling
+            return generated_pass
+
+    # Fallback if generation fails after attempts (highly unlikely with this logic)
+    # This part ensures we always return a compliant password if possible
+    # A more robust way to ensure 3/4 sets:
+    password_chars = []
+    # 1. Select 3 (or 4, let's make it exactly REQUIRED_CHARACTER_SETS for simplicity here)
+    #    character sets to guarantee inclusion from.
+    sets_to_include = random.sample(list(CHAR_SETS.keys()), REQUIRED_CHARACTER_SETS)
+
+    # 2. Add one character from each of these sets.
+    for set_key in sets_to_include:
+        password_chars.append(random.choice(CHAR_SETS[set_key]))
+
+    # 3. For the remaining characters, pick from the union of ALL character sets.
+    #    This gives more variety and helps satisfy the 3/4 rule implicitly
+    #    if we hadn't explicitly added them.
+    combined_chars = "".join(CHAR_SETS.values())
+    for _ in range(length - len(password_chars)):
+        password_chars.append(random.choice(combined_chars))
+
+    # 4. Shuffle the list of characters to make the password random.
+    random.shuffle(password_chars)
+    final_password = "".join(password_chars)
+
+    # Final check
+    is_valid, _ = verify_password(final_password)
+    if is_valid and len(final_password) == length:
+        return final_password
+    else:
+        # This should ideally not be reached if logic is sound and length is sufficient
+        print(Colors.colorize("Error: Could not generate a compliant password. Please try again.", Colors.RED),
+              file=sys.stderr)
+        return None
+
 
 # --- Main Application ---
 def main():
     parser = argparse.ArgumentParser(
-        description="Password Utility: Generate or verify passwords based on defined criteria.",
-        formatter_class=argparse.RawTextHelpFormatter # For better help text formatting
-    )
-    parser.add_argument(
-        "--version", action="version", version="%(prog)s 1.0"
+        description=f"{Colors.colorize('Password Genie', Colors.MAGENTA + Colors.BOLD)} - Generate and Verify Secure Passwords.",
+        formatter_class=argparse.RawTextHelpFormatter  # Allows for newlines in help text
     )
     subparsers = parser.add_subparsers(dest="command", required=True, help="Available commands")
 
-    # Generate command
-    gen_parser = subparsers.add_parser("generate", help="Generate a new password")
-    gen_parser.add_argument(
-        "-l", "--length", type=int,
-        help=f"Specify exact length for the password (between {MIN_LEN}-{MAX_LEN}). Defaults to random in range."
+    # --- Generate command ---
+    generate_parser = subparsers.add_parser(
+        "generate",
+        help="Generate a new password.",
+        description=f"""
+{Colors.colorize('Generate a new password meeting the following criteria:', Colors.CYAN)}
+  - At least {MIN_LENGTH} characters long.
+  - Contains characters from at least {REQUIRED_CHARACTER_SETS} of these 4 sets:
+    * Uppercase letters (A-Z)
+    * Lowercase letters (a-z)
+    * Numeric digits (0-9)
+    * Special characters (e.g., !@#$%^&*)
+        """
     )
-    gen_parser.add_argument(
-        "-n", "--no-copy", action="store_true",
-        help="Do not attempt to copy the generated password to the clipboard."
+    generate_parser.add_argument(
+        "-l", "--length",
+        type=int,
+        default=MIN_LENGTH,
+        help=f"Specify the length of the password (default: {MIN_LENGTH}, min: {MIN_LENGTH})."
     )
-    gen_parser.add_argument(
-        "-c", "--conditions", type=int, default=REQUIRED_CONDITIONS, choices=[3,4],
-        help=f"Number of character type conditions to meet (default: {REQUIRED_CONDITIONS}, max: 4)."
+    generate_parser.add_argument(
+        "--no-color", action="store_true", help="Disable colored output."
     )
 
-
-    # Verify command
-    ver_parser = subparsers.add_parser("verify", help="Verify an existing password")
-    ver_parser.add_argument(
-        "password", nargs="?", # Optional: if not given, will prompt
-        help="The password to verify. If not provided, you will be prompted securely."
+    # --- Verify command ---
+    verify_parser = subparsers.add_parser(
+        "verify",
+        help="Verify an existing password against the criteria.",
+        description=f"""
+{Colors.colorize('Verify an existing password against the following criteria:', Colors.CYAN)}
+  - At least {MIN_LENGTH} characters long.
+  - Contains characters from at least {REQUIRED_CHARACTER_SETS} of these 4 sets:
+    * Uppercase letters (A-Z)
+    * Lowercase letters (a-z)
+    * Numeric digits (0-9)
+    * Special characters (e.g., !@#$%^&*)
+        """
+    )
+    verify_parser.add_argument(
+        "password",
+        type=str,
+        help="The password to verify."
+    )
+    verify_parser.add_argument(
+        "--no-color", action="store_true", help="Disable colored output."
     )
 
     args = parser.parse_args()
 
+    if args.no_color:
+        # Monkey patch Colors.supports_color if --no-color is used
+        Colors.supports_color = lambda: False
+
     if args.command == "generate":
-        try:
-            password = generate_password(length=args.length, num_conditions=args.conditions)
-            cprint(Colors.BLUE, "Generated Password:", bold=True)
-            print(password)
-            cprint(Colors.GREEN, "This password meets all complexity requirements.", bold=True)
-            
-            if not args.no_copy and CLIPBOARD_COMMAND:
-                if copy_to_clipboard(password):
-                    pass # Message already printed by copy_to_clipboard
-                else:
-                    cprint(Colors.YELLOW, "Consider installing 'xclip' or 'xsel' for clipboard functionality.")
-            elif args.no_copy:
-                pass # User opted out
-            elif not CLIPBOARD_COMMAND:
-                 cprint(Colors.YELLOW, "Clipboard tool (xclip or xsel) not found. Password not copied.")
-                 cprint(Colors.YELLOW, "Install 'xclip' or 'xsel' for automatic clipboard copy.")
+        if args.length < MIN_LENGTH:
+            print(Colors.colorize(
+                f"Error: Specified length {args.length} is less than the minimum required length of {MIN_LENGTH}.",
+                Colors.RED), file=sys.stderr)
+            sys.exit(1)
 
+        print(Colors.colorize("Generating password...", Colors.YELLOW))
+        password = generate_password(args.length)
+        if password:
+            print(f"\n{Colors.colorize('Generated Password:', Colors.GREEN + Colors.BOLD)}")
+            print(Colors.colorize(password, Colors.WHITE + Colors.BOLD))
 
-        except ValueError as e:
-            cprint(Colors.RED, f"Error generating password: {e}", bold=True)
+            # Optionally, verify the generated password and show details (should always pass)
+            # print("\n--- Verification of Generated Password ---")
+            # is_valid, details = verify_password(password)
+            # for detail in details:
+            #     print(f"  {detail}")
+            # if is_valid:
+            #     print(Colors.colorize("\nThis generated password meets all criteria!", Colors.GREEN))
+            print(
+                f"\n{Colors.colorize('Password strength:', Colors.CYAN)} {Colors.colorize('Strong (meets all defined criteria)', Colors.GREEN)}")
+            print(Colors.colorize(f"Length: {len(password)}", Colors.CYAN))
+        else:
+            print(Colors.colorize("Failed to generate a password meeting all criteria.", Colors.RED))
             sys.exit(1)
 
     elif args.command == "verify":
-        password_to_verify = args.password
-        if not password_to_verify:
-            try:
-                password_to_verify = getpass.getpass("Enter password to verify: ")
-            except (EOFError, KeyboardInterrupt):
-                cprint(Colors.YELLOW, "\nVerification cancelled.", bold=True)
-                sys.exit(1)
-        
-        if not password_to_verify: # Still no password (e.g., user just pressed Enter)
-            cprint(Colors.RED, "No password provided for verification.", bold=True)
-            sys.exit(1)
+        print(f"\n{Colors.colorize('Verifying password:', Colors.YELLOW)} '{args.password}'")
+        print(f"{Colors.colorize('--- Password Criteria Status ---', Colors.BLUE + Colors.BOLD)}")
+        is_valid, unmet_criteria_messages = verify_password(args.password)
 
-        cprint(Colors.BLUE, "Password Verification Results:", bold=True)
-        is_valid, messages = verify_password(password_to_verify)
-        for msg in messages:
-            print(msg)
-        
+        for message in unmet_criteria_messages:
+            print(f"  {message}")
+
         if is_valid:
-            cprint(Colors.GREEN, "\nOverall: Password is VALID.", bold=True)
-            sys.exit(0)
+            print(
+                f"\n{Colors.colorize('Overall Status:', Colors.GREEN + Colors.BOLD)} {Colors.colorize('Password MEETS all security criteria.', Colors.GREEN)}")
         else:
-            cprint(Colors.RED, "\nOverall: Password is INVALID.", bold=True)
-            sys.exit(1)
+            print(
+                f"\n{Colors.colorize('Overall Status:', Colors.RED + Colors.BOLD)} {Colors.colorize('Password DOES NOT MEET all security criteria.', Colors.RED)}")
+            print(Colors.colorize("Please address the items marked with '✗' or 'Length/Character Sets' issues above.",
+                                  Colors.YELLOW))
+
 
 if __name__ == "__main__":
     main()
+
 ```
-
-**How to use:**
-
-1.  **Save:** Save the code as `passutil.py` (or any name you like).
-2.  **Make Executable:** `chmod +x passutil.py`
-3.  **Run:**
-    *   **Generate a password:**
-        ```bash
-        ./passutil.py generate
-        ./passutil.py generate -l 30  # Specific length
-        ./passutil.py generate -c 4   # Require all 4 character types
-        ./passutil.py generate --no-copy # Don't copy to clipboard
-        ```
-        If `xclip` or `xsel` is installed, it will try to copy the generated password to your clipboard.
-
-    *   **Verify a password:**
-        ```bash
-        ./passutil.py verify "MySuperLongP@ssw0rdWith$ymbols!"
-        ```
-        Or, to be prompted securely (password won't be echoed or in shell history):
-        ```bash
-        ./passutil.py verify
-        ```
-        (Then type your password and press Enter)
-
-**Explanation and Flourishes:**
-
-1.  **Shebang & Executable:** `#!/usr/bin/env python3` and `chmod +x` allow direct execution (`./passutil.py`).
-2.  **`argparse`:** Provides structured command-line arguments (`generate`, `verify`, options like `-l`, `--no-copy`). It also gives free `-h`/`--help`.
-3.  **`secrets` Module:** Used for `secrets.choice()` and `secrets.sample()` and `secrets.SystemRandom().shuffle()`, ensuring cryptographically strong randomness for password generation.
-4.  **Constants:** `MIN_LEN`, `MAX_LEN`, `REQUIRED_CONDITIONS`, and character sets are defined at the top for easy modification.
-5.  **Colorized Output:** The `Colors` class and `cprint` function make the output more visually appealing and easier to quickly parse (green for success, red for failure).
-6.  **`generate_password()` Logic:**
-    *   Randomly selects a length within the allowed range if not specified.
-    *   Uses `secrets.sample` to pick `num_conditions` (default 3, can be 4) character sets to guarantee their inclusion.
-    *   Adds one character from each chosen set.
-    *   Fills the remaining length with characters from the *union* of the chosen sets.
-    *   Shuffles the resulting list of characters to avoid predictable patterns.
-7.  **`verify_password()` Logic:**
-    *   Checks length.
-    *   Uses `re.search()` for each character type. This is efficient for checking "contains at least one." The `re.escape()` is important for special characters that have meaning in regex.
-    *   Counts how many conditions are met.
-    *   Returns a tuple `(is_valid, messages_list)` where `messages_list` contains detailed feedback for each check.
-8.  **`getpass.getpass()`:** For the `verify` command, if a password isn't provided as an argument, it prompts the user securely. The input is not echoed to the terminal.
-9.  **Clipboard Integration (`copy_to_clipboard`):**
-    *   It checks for `xclip` or `xsel` (common Linux clipboard utilities).
-    *   If found, it attempts to copy the generated password.
-    *   Gracefully handles cases where the tools are not found or copying fails.
-    *   The `generate` command has a `--no-copy` flag to disable this.
-10. **Exit Codes:** The script uses `sys.exit(0)` for success and `sys.exit(1)` for failure, which is standard practice for command-line utilities and allows scripting.
-11. **Error Handling:** Basic `ValueError` handling in `generate_password` if invalid parameters are somehow passed.
-12. **User-Friendly Messages:** Provides clear feedback for both generation and verification.
-
-This utility should be quite robust and user-friendly for its intended purpose on a Linux system.
-
