@@ -7,6 +7,46 @@
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
 
+## Profile Tester
+```bash
+#!/bin/bash
+
+set -euo pipefail
+
+PROFILE1="${1:-$HOME/.profile1}"
+PROFILE2="${2:-$HOME/.profile2}"
+
+TMP1=$(mktemp)
+TMP2=$(mktemp)
+
+cleanup() {
+    rm -f "$TMP1" "$TMP2"
+}
+trap cleanup EXIT
+
+capture_env() {
+    local profile="$1"
+    local outfile="$2"
+
+    bash -c "
+        source \"$profile\" >/dev/null 2>&1
+        env
+    " | sort > "$outfile"
+}
+
+filter_env() {
+    local infile="$1"
+    grep -vE '^(PWD|OLDPWD|SHLVL|RANDOM|_)=|^SECONDS=' "$infile"
+}
+
+capture_env "$PROFILE1" "$TMP1"
+capture_env "$PROFILE2" "$TMP2"
+
+# Compare filtered environments (keeping PATH)
+diff -u <(filter_env "$TMP1") <(filter_env "$TMP2")
+
+```
+
 ## String Complexity Check
 ```python
 import string
