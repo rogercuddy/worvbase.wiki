@@ -1,6 +1,37 @@
 [Executable Config](#executable-config)  
 
 
+## Write Read CL37
+The simplest way to verify that a file or directory is writable by the current user in Python is to use the `os.access()` function:
+
+```python
+import os
+from pathlib import Path
+
+# Check if file is writable (using string path)
+if os.access('/path/to/file.txt', os.W_OK):
+    print("File is writable")
+else:
+    print("File is not writable")
+
+# Check if directory is writable
+if os.access('/path/to/directory', os.W_OK):
+    print("Directory is writable")
+else:
+    print("Directory is not writable")
+
+# Using Path objects (modern Python)
+path = Path('/path/to/file.txt')
+if os.access(path, os.W_OK):
+    print("File is writable")
+else:
+    print("File is not writable")
+```
+
+This is the most direct and reliable method because it uses the operating system's permission checking mechanism rather than trying to interpret permissions yourself.
+
+Would you like me to explain or break down the code?
+
 
 ## Executable Config
 O3: Below is a “play-book” that most teams follow when they have to keep the “executable-config” idea but switch from Perl to Python.
