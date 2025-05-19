@@ -7,7 +7,76 @@
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
 
-## Profile Tester
+## Flipper
+```bash
+#!/bin/bash
+#
+# File Permission Toggler
+# 
+# This script checks and toggles permissions between read-only (444) and read-write (666)
+# for a predefined list of files.
+#
+# Usage: ./permission_toggler.sh
+
+# Constants
+readonly READ_ONLY_PERMISSION="444"
+readonly READ_WRITE_PERMISSION="666"
+
+# Files to process
+TARGET_FILES=(
+  "/path/to/file1"
+  "/path/to/file2"
+  "/path/to/file3"
+  "/path/to/file4"
+)
+
+# Function to log messages with consistent formatting
+log_message() {
+  local message_type="$1"
+  local message="$2"
+  echo "[${message_type}] ${message}"
+}
+
+# Function to toggle file permissions between read-only and read-write
+toggle_file_permissions() {
+  local file_path="$1"
+  
+  # Check if the file exists
+  if [ ! -f "$file_path" ]; then
+    log_message "ERROR" "File '$file_path' does not exist."
+    return 1
+  fi
+  
+  # Get the current file permissions in octal format
+  local current_permissions=$(stat -c "%a" "$file_path")
+  
+  # Toggle permissions between read-only and read-write
+  if [ "$current_permissions" == "$READ_ONLY_PERMISSION" ]; then
+    log_message "INFO" "Changing '$file_path' from read-only to read-write."
+    chmod "$READ_WRITE_PERMISSION" "$file_path"
+  elif [ "$current_permissions" == "$READ_WRITE_PERMISSION" ]; then
+    log_message "INFO" "Changing '$file_path' from read-write to read-only."
+    chmod "$READ_ONLY_PERMISSION" "$file_path"
+  else
+    log_message "INFO" "File '$file_path' has permissions $current_permissions. No change needed."
+  fi
+}
+
+# Main execution
+main() {
+  log_message "START" "Beginning permission check and toggle process"
+  
+  # Process each file
+  for file_path in "${TARGET_FILES[@]}"; do
+    toggle_file_permissions "$file_path"
+  done
+  
+  log_message "COMPLETE" "Permission processing finished"
+}
+
+# Execute the main function
+main
+
 ```bash
 #!/bin/bash
 
