@@ -1,3 +1,5 @@
+[Loopy](#loopy)  
+[Flipper](#flipper)  
 [String Complexity Check](#string-complexity-check)  
 [File Copy w/Backup](#file-copy-with-backup)  
 [O4 rel try](#o4-rel-try)  
@@ -6,6 +8,59 @@
 [4O Repo Classes](#4o-repo-classes)  
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
+
+## Loopy
+```bash
+
+#!/bin/bash
+
+# Loop indefinitely
+while true
+do
+  # Generate a random sleep time between 60 and 260 seconds (60 + 1-200)
+  SLEEP_TIME=$((60 + $RANDOM % 200))
+
+  # Randomly choose a command to execute (these commands don't change anything but produce output)
+  case $(( $RANDOM % 5 )) in
+    0)
+      echo "Listing current directory (but not really doing anything with it)..."
+      ls -l >/dev/null  # Redirect output to null, we're just simulating work
+      ;;
+    1)
+      echo "Checking system uptime..."
+      uptime
+      ;;
+    2)
+      echo "Displaying a fake 'system check' message..."
+      echo "System check: ALL SYSTEMS NOMINAL. GREEN LIGHTS ONLY."
+      ;;
+    3)
+      echo "Pretending to ping a server..."
+      echo "PING google.com (142.251.163.139) 56(84) bytes of data."
+      for i in {1..5}; do
+        echo "64 bytes from lb-in-f139.google.com (142.251.163.139): icmp_seq=$i ttl=57 time=27.$RANDOM ms"
+      done
+      echo "--- google.com ping statistics ---"
+      echo "5 packets transmitted, 5 received, 0% packet loss, time 400$RANDOM ms"
+      echo "rtt min/avg/max/mdev = 27.0$RANDOM/27.0$RANDOM/27.$RANDOM/0.0$RANDOM ms"
+      ;;
+    4)
+      echo "Running a fake 'data analysis'..."
+      echo "Analyzing... " $(( $RANDOM % 100 )) "%"
+      sleep 1 # Give a tiny delay to simulate 'work'
+      echo "Analysis Complete: RESULTS INDICATE OPTIMAL PERFORMANCE."
+      ;;
+  esac
+
+  # Display the current date and time
+  echo "Current Date/Time: $(date '+%Y-%m-%d %H:%M:%S')"
+  echo "---------------------------------------------------------"
+
+  # Sleep for the generated time
+  echo "Sleeping for $SLEEP_TIME seconds..."
+  sleep $SLEEP_TIME
+done
+```
 
 ## Flipper
 ```bash
