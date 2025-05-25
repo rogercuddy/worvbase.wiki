@@ -1,3 +1,7 @@
+[Service Option 01](#service-option-01)  
+[Service Option 02](#service-option-02)  
+[Release Tags 01](#release-tags-01)  
+[Release Tags 02](#release-tags-02)  
 [Loopy](#loopy)  
 [Flipper](#flipper)  
 [String Complexity Check](#string-complexity-check)  
@@ -8,6 +12,557 @@
 [4O Repo Classes](#4o-repo-classes)  
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
+
+## Service Option 01
+To automate the restart of a Windows service that runs under a specific user account without requiring manual intervention (e.g., entering the password after a server restart), you can follow these steps. The key is to configure the service to run under the user account while ensuring the credentials are securely stored and the service is set to start automatically.
+
+### Solution: Automate Service Restart
+
+#### Step 1: Configure the Service to Run Under a Specific User Account
+1. **Open the Services Management Console**:
+   - Press `Win + R`, type `services.msc`, and press Enter.
+   - Locate the service in the list, right-click it, and select **Properties**.
+
+2. **Set the User Account**:
+   - Go to the **Log On** tab.
+   - Select **This account** and enter the username (e.g., `DOMAIN\Username` or `.\Username` for a local account).
+   - Enter the password for the account and confirm it.
+   - Click **Apply** and **OK**.
+
+   **Note**: The user account must have the "Log on as a service" right. If it doesn't, you may need to grant this right via Group Policy or Local Security Policy (see Step 2).
+
+#### Step 2: Grant "Log on as a Service" Right (if needed)
+If the user account does not already have the "Log on as a service" right, you need to grant it:
+
+1. **Open Local Security Policy**:
+   - Press `Win + R`, type `secpol.msc`, and press Enter.
+   - Navigate to **Security Settings > Local Policies > User Rights Assignment**.
+
+2. **Add the User**:
+   - Find the policy named **Log on as a service**.
+   - Double-click it, click **Add User or Group**, and add the user account.
+   - Click **Apply** and **OK**.
+
+   **Note**: If the server is part of a domain, this may need to be configured via Group Policy at the domain level by a domain administrator.
+
+#### Step 3: Set the Service to Start Automatically
+1. **Open the Services Management Console**:
+   - Press `Win + R`, type `services.msc`, and press Enter.
+   - Locate the service, right-click it, and select **Properties**.
+
+2. **Set Startup Type**:
+   - Go to the **General** tab.
+   - Set the **Startup type** to **Automatic** (or **Automatic (Delayed Start)** if the service depends on other services that take time to start).
+   - Click **Apply** and **OK**.
+
+#### Step 4: Test the Configuration
+1. Restart the server to verify that the service starts automatically without requiring manual intervention.
+2. If the service does not start, check the **Event Viewer** (`eventvwr.msc`) under **Windows Logs > System** or **Windows Logs > Application** for error messages related to the service.
+
+#### Step 5: Handle Password Changes (Optional but Important)
+If the password for the user account changes, the service will fail to start because the stored credentials will no longer be valid. To handle this:
+
+1. **Manually Update the Password**:
+   - If the password changes, repeat Step 1 to update the password in the service's **Log On** tab.
+
+2. **Automate Password Updates (Advanced)**:
+   - If the password changes frequently (e.g., due to a corporate password expiration policy), you can use a PowerShell script to update the service credentials programmatically. The script can run as a scheduled task under an account with administrative privileges.
+
+   Example PowerShell script to update service credentials:
+   ```powershell
+   $serviceName = "YourServiceName"
+   $username = "DOMAIN\Username"
+   $password = "NewPassword" | ConvertTo-SecureString -AsPlainText -Force
+   $credential = New-Object System.Management.Automation.PSCredential($username, $password)
+
+   # Update the service credentials
+   $service = Get-WmiObject -Class Win32_Service -Filter "Name='$serviceName'"
+   $service.Change($null, $null, $null, $null, $null, $null, $username, $password)
+   ```
+
+   **Security Note**: Hardcoding passwords in scripts is insecure. Instead, consider using a secure vault solution (e.g., Azure Key Vault, HashiCorp Vault) or encrypting the password and storing it securely.
+
+#### Step 6: Consider Using a Managed Service Account (Optional, Advanced)
+If the server is part of a domain, you can use a **Group Managed Service Account (gMSA)** instead of a regular user account. gMSAs are domain accounts that do not require manual password management, as the password is automatically managed by Active Directory.
+
+1. **Create a gMSA**:
+   - Work with your domain administrator to create a gMSA in Active Directory.
+   - Example command (run on a domain controller or admin workstation with Active Directory PowerShell module):
+     ```powershell
+     New-ADServiceAccount -Name "gMSAName" -Enabled $true -DNSHostName "server.domain.com"
+     ```
+
+2. **Assign the gMSA to the Server**:
+   - Install the gMSA on the server:
+     ```powershell
+     Install-ADServiceAccount -Identity "gMSAName"
+     ```
+
+3. **Configure the Service to Use the gMSA**:
+   - In the **Services** console, set the service to log on as `DOMAIN\gMSAName$` (note the `$` at the end).
+   - Leave the password fields blank (gMSAs do not require a password).
+
+4. **Test the Configuration**:
+   - Restart the server and verify that the service starts automatically.
+
+### Additional Notes
+- **Security Considerations**: Ensure the user account or gMSA has the minimum necessary permissions to perform its tasks. Avoid using highly privileged accounts (e.g., domain admins) for running services.
+- **Dependencies**: If the service depends on other services or resources (e.g., network shares, databases), ensure those dependencies are available before the service starts. You can configure service dependencies in the **Dependencies** tab of the service properties or use **Automatic (Delayed Start)**.
+- **Monitoring**: Consider setting up monitoring or alerts to notify you if the service fails to start after a server restart.
+
+By following these steps, you can automate the restart of the service while ensuring it runs under the required user account securely and reliably.
+
+## Service Option 02
+Here’s the good news first:  
+Windows is perfectly capable of starting a service under a non-SYSTEM account **without somebody typing the password each time**.  
+If that is not happening on your server, one (or more) of the items below is usually the culprit.  
+Work through them in the order presented and you should end up with a service that starts by itself after every reboot.
+
+----------------------------------------------------
+1. Make sure the service is actually configured to start automatically
+----------------------------------------------------
+Services.msc → double-click your service → “General” tab  
+Startup type should be “Automatic” (or “Automatic (Delayed Start)”).
+
+If it’s already set that way, move on to the next step.
+
+----------------------------------------------------
+2. Store the account + password in the service definition
+----------------------------------------------------
+Services.msc → double-click your service → “Log On” tab  
+• Select “This account”, enter Domain\Account (or .\LocalAccount)  
+• Type the password twice → OK  
+
+Under the hood Windows encrypts the password and keeps it in an LSA secret; you **do not** need to re-enter it after every boot.
+
+CLI equivalent (run once as admin):
+```cmd
+sc.exe config "MyService" obj= "DOMAIN\SvcAcct" password= "MyS3cretP@ss"
+sc.exe config "MyService" start= auto
+```
+
+----------------------------------------------------
+3. Give the account the “Log on as a service” right
+----------------------------------------------------
+If the wizard above didn’t already add the right, do it manually:
+
+Local machine:  
+secpol.msc → Local Policies → User Rights Assignment → “Log on as a service” → add the account.
+
+Domain GPO (if you manage through AD):  
+Computer Configuration → Policies → Windows Settings → Security Settings → Local Policies → User Rights Assignment → “Log on as a service”.
+
+----------------------------------------------------
+4. Disable the policy that prevents Windows from storing the password
+----------------------------------------------------
+Some hardening baselines enable  
+“Network access: Do not allow storage of passwords and credentials for network authentication”.  
+If this is **Enabled**, Windows throws away the password you just typed, so the service can’t start after a reboot.
+
+Check via gpedit / secpol or RSOP.msc:
+
+Computer Configuration → Windows Settings → Security Settings → Local Policies → Security Options →  
+“Network access: Do not allow storage of passwords …” → set to **Disabled** (or Not Configured).
+
+----------------------------------------------------
+5. Handle password-change requirements
+----------------------------------------------------
+Option A – static account:  
+• Tick “Password never expires” on the service account.  
+• Untick “User must change password at next logon”.  
+This is simplest but may violate security rules.
+
+Option B – Group Managed Service Account (best practice in AD):  
+• AD automatically rolls the password; Windows handles it, **no password is stored at all**.
+
+Quick outline (2012+ functional level):
+
+```powershell
+# One-time per forest (if not done already)
+Add-KdsRootKey -EffectiveTime (Get-Date).AddHours(-10)
+
+# Create the gMSA
+New-ADServiceAccount -Name SVC_MyApp `
+                     -PrincipalsAllowedToRetrieveManagedPassword "SERVER1$"
+
+# On the member server
+Install-ADServiceAccount SVC_MyApp
+
+# Reconfigure the service to use it
+sc.exe config "MyService" obj= "DOMAIN\SVC_MyApp$"
+```
+No password parameter is needed (or allowed) for a gMSA.
+
+----------------------------------------------------
+6. Confirm with a test reboot
+----------------------------------------------------
+Reboot the server and watch:
+
+```powershell
+Get-Service -Name "MyService"
+```
+
+Status should be “Running”.  
+If it isn’t, check the System Event Log → Service Control Manager entries—error codes there will point to what’s still missing.
+
+----------------------------------------------------
+Quick checklist
+----------------------------------------------------
+✅ Startup type = Automatic  
+✅ “This account” + password *successfully* saved  
+✅ Account has “Log on as a service” right  
+✅ Policy “Do not allow storage of passwords …” = Disabled  
+✅ Password isn’t expiring (or you switched to gMSA)  
+
+With those boxes ticked, the service will come up by itself every time the server does.
+
+## Release Tags 01
+Using Git tags in combination with the `gitpython` library to track the last released commit for each environment tier is a solid approach. Tags are lightweight, immutable, and well-suited for marking specific points in your repository's history, such as releases. Below, I’ll outline a logical flow for your release process, including how to tag commits, retrieve the last tagged commit for a specific environment, and integrate this into your release process.
+
+### Logical Flow Overview
+
+1. **Define Naming Conventions for Tags**:
+   - Use a consistent naming convention for tags to indicate the environment tier and possibly a version or timestamp. For example:
+     - `dev-release/v1.0.0`
+     - `qa-release/v1.0.0`
+     - `uat-release/v1.0.0`
+     - `prod-release/v1.0.0`
+   - Alternatively, if you want to avoid versioning and just track the latest release, you could use a simpler convention like:
+     - `dev-release/latest`
+     - `qa-release/latest`
+   - The `/latest` suffix can be updated to point to the most recent commit for that environment by moving the tag (using `-f` for force).
+
+2. **Tagging Commits During Release**:
+   - When a release is deployed to an environment, tag the commit that was deployed. This ensures you have a historical record of what was released to each environment.
+
+3. **Retrieve the Last Released Commit**:
+   - During the release process, query the repository to find the commit associated with the tag for the current environment tier (e.g., `dev-release/latest`).
+
+4. **Compare with Current State**:
+   - Use the last released commit to determine what has changed since the last release (e.g., new commits, differences in code, etc.). This can help with generating release notes, validating changes, or ensuring only approved changes are deployed.
+
+5. **Update Tags Post-Release**:
+   - After a successful release, update the tag (e.g., `dev-release/latest`) to point to the newly released commit.
+
+6. **Error Handling**:
+   - Handle cases where no tag exists yet (e.g., the first release to an environment) or where the tag points to a commit that no longer exists (e.g., due to a rebase or force push).
+
+### Detailed Logical Flow with `gitpython`
+
+Here’s how this flow can be implemented using the `gitpython` library:
+
+#### Step 1: Initialize the Repository
+Start by initializing the `gitpython` repository object for your local Git repository.
+
+```python
+from git import Repo
+
+repo = Repo('/path/to/your/repo')
+```
+
+#### Step 2: Define the Current Environment Tier
+Assume the environment tier is passed as an argument or determined programmatically (e.g., `dev`, `qa`, `uat`, `prod`).
+
+```python
+env_tier = 'dev'  # Example: Could be passed as an argument or environment variable
+tag_name = f"{env_tier}-release/latest"  # Tag naming convention
+```
+
+#### Step 3: Retrieve the Last Released Commit
+Use `gitpython` to find the commit associated with the tag for the current environment tier. If no tag exists, handle the case appropriately (e.g., assume this is the first release).
+
+```python
+def get_last_released_commit(repo, tag_name):
+    try:
+        # Find the tag by name
+        tag = next(t for t in repo.tags if t.name == tag_name)
+        # Return the commit the tag points to
+        return tag.commit
+    except StopIteration:
+        # Tag does not exist (e.g., first release)
+        print(f"No previous release found for tag '{tag_name}'. Assuming first release.")
+        return None
+
+last_released_commit = get_last_released_commit(repo, tag_name)
+```
+
+#### Step 4: Determine the Current Release Candidate
+Identify the commit you intend to release. For example, this could be the latest commit on the release branch for the current environment tier (e.g., `dev-release` branch).
+
+```python
+release_branch = f"{env_tier}-release"
+try:
+    # Get the latest commit on the release branch
+    release_candidate_commit = repo.heads[release_branch].commit
+except IndexError:
+    raise ValueError(f"Release branch '{release_branch}' does not exist in the repository.")
+```
+
+#### Step 5: Compare Last Release with Current Candidate
+If there was a previous release (i.e., `last_released_commit` is not `None`), you can use Git to compare the last released commit with the current release candidate. This can help with generating release notes, validating changes, or ensuring only approved changes are deployed.
+
+```python
+def get_changes_between_commits(repo, from_commit, to_commit):
+    if from_commit is None:
+        # If no previous release, consider all commits up to the current candidate
+        return list(repo.iter_commits(to_commit))
+    else:
+        # Get commits between the last release and the current candidate
+        return list(repo.iter_commits(f"{from_commit.hexsha}..{to_commit.hexsha}"))
+
+if last_released_commit:
+    changes = get_changes_between_commits(repo, last_released_commit, release_candidate_commit)
+    print("Changes since last release:")
+    for commit in changes:
+        print(f"- {commit.hexsha[:7]}: {commit.message.strip()}")
+else:
+    print("This is the first release. All commits will be included.")
+```
+
+#### Step 6: Perform the Release
+Assuming the release process involves deploying the code, running tests, or other steps, perform those actions here. For this example, we’ll assume the release is successful and proceed to tagging.
+
+#### Step 7: Tag the Released Commit
+After a successful release, tag the commit that was deployed. If the tag already exists (e.g., `dev-release/latest`), move it to the new commit using the `-f` (force) option.
+
+```python
+def tag_released_commit(repo, commit, tag_name, force=False):
+    if tag_name in [t.name for t in repo.tags] and not force:
+        raise ValueError(f"Tag '{tag_name}' already exists. Use force=True to overwrite.")
+    # Create or update the tag
+    repo.create_tag(tag_name, ref=commit, force=force)
+    print(f"Tagged commit {commit.hexsha[:7]} as '{tag_name}'")
+
+# Tag the release candidate commit
+tag_released_commit(repo, release_candidate_commit, tag_name, force=True)
+```
+
+#### Step 8: Push Tags to Remote
+Ensure the updated tags are pushed to the remote repository so other team members or systems can access them.
+
+```python
+def push_tags(repo, remote_name='origin'):
+    remote = repo.remotes[remote_name]
+    remote.push(all=True)  # Push all tags
+    print(f"Pushed tags to remote '{remote_name}'")
+
+push_tags(repo)
+```
+
+#### Step 9: Error Handling and Validation
+Throughout the process, add error handling to deal with edge cases, such as:
+- Missing branches or tags.
+- Commits that are no longer in the branch history (e.g., due to rebasing).
+- Network issues when pushing tags.
+
+### Example Full Script
+
+Here’s how the above steps might look in a complete script:
+
+```python
+from git import Repo
+
+def get_last_released_commit(repo, tag_name):
+    try:
+        tag = next(t for t in repo.tags if t.name == tag_name)
+        return tag.commit
+    except StopIteration:
+        print(f"No previous release found for tag '{tag_name}'. Assuming first release.")
+        return None
+
+def get_changes_between_commits(repo, from_commit, to_commit):
+    if from_commit is None:
+        return list(repo.iter_commits(to_commit))
+    else:
+        return list(repo.iter_commits(f"{from_commit.hexsha}..{to_commit.hexsha}"))
+
+def tag_released_commit(repo, commit, tag_name, force=False):
+    if tag_name in [t.name for t in repo.tags] and not force:
+        raise ValueError(f"Tag '{tag_name}' already exists. Use force=True to overwrite.")
+    repo.create_tag(tag_name, ref=commit, force=force)
+    print(f"Tagged commit {commit.hexsha[:7]} as '{tag_name}'")
+
+def push_tags(repo, remote_name='origin'):
+    remote = repo.remotes[remote_name]
+    remote.push(all=True)
+    print(f"Pushed tags to remote '{remote_name}'")
+
+def perform_release(repo, env_tier):
+    # Define tag and branch names
+    tag_name = f"{env_tier}-release/latest"
+    release_branch = f"{env_tier}-release"
+
+    # Get the last released commit
+    last_released_commit = get_last_released_commit(repo, tag_name)
+
+    # Get the release candidate commit
+    try:
+        release_candidate_commit = repo.heads[release_branch].commit
+    except IndexError:
+        raise ValueError(f"Release branch '{release_branch}' does not exist in the repository.")
+
+    # Compare with the last release
+    if last_released_commit:
+        changes = get_changes_between_commits(repo, last_released_commit, release_candidate_commit)
+        print("Changes since last release:")
+        for commit in changes:
+            print(f"- {commit.hexsha[:7]}: {commit.message.strip()}")
+    else:
+        print("This is the first release. All commits will be included.")
+
+    # Simulate release process (e.g., deploy, test, etc.)
+    print(f"Deploying commit {release_candidate_commit.hexsha[:7]} to {env_tier}...")
+
+    # Tag the released commit
+    tag_released_commit(repo, release_candidate_commit, tag_name, force=True)
+
+    # Push tags to remote
+    push_tags(repo)
+
+if __name__ == "__main__":
+    repo_path = '/path
+```
+
+## Release Tags 02
+Below is a “standard-ish” pattern that teams frequently adopt when they need their deployment tool to figure out
+
+• Which commit was LAST deployed to a given environment?  
+• What are the NEW commits that are ready to go?  
+
+The example assumes you use GitPython, but the same idea works from the command line or any Git wrapper.
+
+────────────────────────────────────────────────────────────────────────────
+1. Naming conventions
+────────────────────────────────────────────────────────────────────────────
+Branches   :  dev-release, qa-release, uat-release, prod-release  
+Tags       :  <env>-deployed-<YYYYMMDD>-<buildNo>  (e.g. qa-deployed-20240301-17)
+
+Why tags?
+
+• Branch tips can move or be rebased.  
+• Tags are immutable pointers → you get an exact “what was deployed”.  
+• Tags can be pushed to origin so anyone can inspect the history.
+
+────────────────────────────────────────────────────────────────────────────
+2. End-to-end flow (high level)
+────────────────────────────────────────────────────────────────────────────
+                                   ┌─────────────────────────┐
+                                   │ Developer merges code   │
+                                   │ into dev-release        │
+                                   └──────────┬──────────────┘
+                                              │
+                        ┌─────────────────────▼──────────────────────────┐
+                        │ Release tool is asked to deploy to “dev”       │
+                        └─────────────────────┬──────────────────────────┘
+                                              │
+                ┌─────────────────────────────▼──────────────────────────┐
+                │ 1. resolve environment → dev                          │
+                │ 2. find branch       → dev-release                    │
+                │ 3. find last tag     → latest tag starting w/ “dev-”  │
+                │ 4. git diff (tag .. HEAD) → commit list               │
+                │ 5. run tests / approvals                               │
+                │ 6. deploy artifacts built from HEAD                    │
+                │ 7. create *new* tag “dev-deployed-<ts>-<n>” on HEAD    │
+                │    push branch + tag                                   │
+                └─────────────────────────────┬──────────────────────────┘
+                                              │
+                                              ▼
+                              Repeat for qa-release, uat-release …
+
+────────────────────────────────────────────────────────────────────────────
+3. Implementation skeleton (GitPython)
+────────────────────────────────────────────────────────────────────────────
+
+```python
+import datetime as dt
+from git import Repo
+
+REPO_PATH = "/path/to/repo"
+ENV_BRANCH = {
+    "dev":  "dev-release",
+    "qa":   "qa-release",
+    "uat":  "uat-release",
+    "prod": "prod-release",
+}
+
+def last_deployed_tag(repo, env):
+    """Return the *latest* tag that starts with '<env>-deployed-'."""
+    prefix = f"{env}-deployed-"
+    tags = [t for t in repo.tags if t.name.startswith(prefix)]
+    # Sort by commit date; assume annotated tags
+    tags.sort(key=lambda t: t.commit.committed_datetime, reverse=True)
+    return tags[0] if tags else None
+
+def commits_since(repo, branch_name, tag):
+    """Return list of commits from tag (exclusive) to branch head (inclusive)."""
+    if tag is None:
+        # First deployment ever → compare from root
+        rev_range = branch_name
+    else:
+        rev_range = f"{tag.commit.hexsha}..{branch_name}"
+    return list(repo.iter_commits(rev_range))
+
+def deploy(env: str):
+    repo = Repo(REPO_PATH)
+
+    # ensure everything is up to date
+    repo.remotes.origin.fetch(tags=True)
+    
+    branch = ENV_BRANCH[env]
+    repo.git.checkout(branch)
+    repo.git.pull()
+
+    tag = last_deployed_tag(repo, env)
+    new_commits = commits_since(repo, branch, tag)
+
+    print(f"{len(new_commits)} new commits to deploy to {env}:")
+    for c in new_commits:
+        print(f"  {c.hexsha[:7]}  {c.summary}")
+
+    # ------------- place build / test / deploy logic here --------------
+
+    # After successful deploy
+    ts = dt.datetime.utcnow().strftime("%Y%m%d-%H%M%S")
+    next_tag_name = f"{env}-deployed-{ts}-{len(new_commits)}"
+    repo.create_tag(next_tag_name, message=f"{env} deployed, {len(new_commits)} commits")
+    repo.remotes.origin.push(branch)
+    repo.remotes.origin.push(next_tag_name)
+    print(f"Deployed {env}. Tag {next_tag_name} created and pushed.")
+
+if __name__ == "__main__":
+    deploy("qa")
+```
+
+What this gives you
+• idempotency – rerunning deploy without new commits does nothing.  
+• audit trail – tag history shows exactly WHEN/HASH deployed.  
+• easy rollback – `git checkout <tag>` or redeploy older tag.  
+
+────────────────────────────────────────────────────────────────────────────
+4. Variations & Tips
+────────────────────────────────────────────────────────────────────────────
+1. Lightweight vs annotated tags  
+   • Use annotated tags (`-a`) so you can store messages, dates, and authors.  
+2. SemVer tagging  
+   • If you already tag releases with `v1.2.3`, push that same tag to env branches instead of new env-specific tags.  
+3. Moving tags vs new tags  
+   • DON’T move tags after deployment. Create a *new* tag each time; immutability keeps history sane.  
+4. Git describe trick  
+   • `git describe --tags --abbrev=0` returns the nearest tag reachable from HEAD—helpful when you just want “latest”.  
+5. Protection rules  
+   • Protect `*-release` branches so only your release tooling can push to them.  
+
+────────────────────────────────────────────────────────────────────────────
+5. One-liner summary
+────────────────────────────────────────────────────────────────────────────
+• Track each environment with an *immutable tag* (`<env>-deployed-*`).  
+• On deploy: diff “last env tag” → “branch head”; deploy; write new tag.  
+• GitPython (or CLI) can automate the lookup, diff, and tag/push.  
+
+🎉  Your deployment tool now always knows exactly what *was* and what *is* in each environment.
+
+
+
 
 ## Loopy
 ```bash
