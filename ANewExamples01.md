@@ -1,3 +1,4 @@
+[Diff Remotes](#diff-remotes)  
 [Service Option 01](#service-option-01)  
 [Service Option 02](#service-option-02)  
 [Release Tags 01](#release-tags-01)  
@@ -12,6 +13,228 @@
 [4O Repo Classes](#4o-repo-classes)  
 [GK Repo Classes](#gk-repo-classes)  
 [Cl37 Repo Classes](#cl37-repo-classes)  
+
+## Diff Remotes
+```bash
+#!/bin/bash
+
+# Script: remote-diff.sh
+# Purpose: Compare files in specified directories between two hosts
+
+set -euo pipefail
+
+# Default values
+JUNK_PATTERNS=()
+DIRECTORIES=()
+HOST1=""
+HOST2=""
+TEMP_DIR="/tmp/remote-diff-$$"
+
+# Function to display usage
+usage() {
+    cat << EOF
+Usage: $0 -1 HOST1 -2 HOST2 -d DIR1,DIR2,... [OPTIONS]
+
+Required:
+  -1 HOST1          First host to compare
+  -2 HOST2          Second host to compare  
+  -d DIRECTORIES    Comma-separated list of directories to compare
+
+Optional:
+  -j PATTERNS       Comma-separated list of file patterns to exclude (e.g., "*.log,*.tmp,*~")
+  -h                Show this help message
+
+Examples:
+  $0 -1 server1 -2 server2 -d /etc,/var/log
+  $0 -1 user@host1 -2 user@host2 -d /home/app -j "*.log,*.tmp,*~"
+EOF
+    exit 1
+}
+
+# Function to cleanup temporary files
+cleanup() {
+    rm -rf "$TEMP_DIR"
+}
+trap cleanup EXIT
+
+# Parse command line arguments
+while getopts "1:2:d:j:h" opt; do
+    case $opt in
+        1) HOST1="$OPTARG" ;;
+        2) HOST2="$OPTARG" ;;
+        d) IFS=',' read -ra DIRECTORIES <<< "$OPTARG" ;;
+        j) IFS=',' read -ra JUNK_PATTERNS <<< "$OPTARG" ;;
+        h) usage ;;
+        *) usage ;;
+    esac
+done
+
+# Validate required arguments
+if [[ -z "$HOST1" || -z "$HOST2" || ${#DIRECTORIES[@]} -eq 0 ]]; then
+    echo "Error: Missing required arguments"
+    usage
+fi
+
+# Create temporary directory
+mkdir -p "$TEMP_DIR"
+
+# Function to generate find command with exclusions
+generate_find_cmd() {
+    local dir="$1"
+    local cmd="find '$dir' -type f"
+    
+    for pattern in "${JUNK_PATTERNS[@]}"; do
+        cmd="$cmd ! -name '$pattern'"
+    done
+    
+    cmd="$cmd -exec sh -c 'echo \"\$1:\$(stat -c %s \"\$1\"):\$(md5sum \"\$1\" | cut -d\" \" -f1)\"' _ {} \;"
+    echo "$cmd"
+}
+
+# Function to get file inventory from a host
+get_file_inventory() {
+    local host="$1"
+    local output_file="$2"
+    
+    echo "Collecting file inventory from $host..."
+    
+    for dir in "${DIRECTORIES[@]}"; do
+        echo "  Scanning directory: $dir"
+        find_cmd=$(generate_find_cmd "$dir")
+        
+        if [[ "$host" == "localhost" || "$host" == "127.0.0.1" ]]; then
+            eval "$find_cmd" >> "$output_file" 2>/dev/null || true
+        else
+            ssh "$host" "$find_cmd" >> "$output_file" 2>/dev/null || true
+        fi
+    done
+}
+
+# Function to parse inventory file into associative array
+parse_inventory() {
+    local file="$1"
+    local -n array_ref=$2
+    
+    while IFS=':' read -r filepath size hash; do
+        if [[ -n "$filepath" && -n "$size" && -n "$hash" ]]; then
+            array_ref["$filepath"]="$size:$hash"
+        fi
+    done < "$file"
+}
+
+# Function to generate readable report
+generate_report() {
+    local host1_inv="$1"
+    local host2_inv="$2"
+    
+    declare -A host1_files host2_files
+    
+    parse_inventory "$host1_inv" host1_files
+    parse_inventory "$host2_inv" host2_files
+    
+    echo "========================================="
+    echo "FILE COMPARISON REPORT"
+    echo "========================================="
+    echo "Host 1: $HOST1"
+    echo "Host 2: $HOST2"
+    echo "Directories: ${DIRECTORIES[*]}"
+    if [[ ${#JUNK_PATTERNS[@]} -gt 0 ]]; then
+        echo "Excluded patterns: ${JUNK_PATTERNS[*]}"
+    fi
+    echo "========================================="
+    echo
+    
+    local files_only_host1=()
+    local files_only_host2=()
+    local files_different=()
+    local files_identical=0
+    
+    # Check files in host1
+    for file in "${!host1_files[@]}"; do
+        if [[ -n "${host2_files[$file]:-}" ]]; then
+            if [[ "${host1_files[$file]}" != "${host2_files[$file]}" ]]; then
+                files_different+=("$file")
+            else
+                ((files_identical++))
+            fi
+        else
+            files_only_host1+=("$file")
+        fi
+    done
+    
+    # Check files only in host2
+    for file in "${!host2_files[@]}"; do
+        if [[ -z "${host1_files[$file]:-}" ]]; then
+            files_only_host2+=("$file")
+        fi
+    done
+    
+    # Report summary
+    echo "SUMMARY:"
+    echo "  Files identical: $files_identical"
+    echo "  Files different: ${#files_different[@]}"
+    echo "  Files only on $HOST1: ${#files_only_host1[@]}"
+    echo "  Files only on $HOST2: ${#files_only_host2[@]}"
+    echo
+    
+    # Report files that differ
+    if [[ ${#files_different[@]} -gt 0 ]]; then
+        echo "FILES WITH DIFFERENCES:"
+        echo "======================="
+        for file in "${files_different[@]}"; do
+            IFS=':' read -r size1 hash1 <<< "${host1_files[$file]}"
+            IFS=':' read -r size2 hash2 <<< "${host2_files[$file]}"
+            echo "  $file"
+            echo "    $HOST1: size=$size1, md5=$hash1"
+            echo "    $HOST2: size=$size2, md5=$hash2"
+            echo
+        done
+    fi
+    
+    # Report files only on host1
+    if [[ ${#files_only_host1[@]} -gt 0 ]]; then
+        echo "FILES ONLY ON $HOST1:"
+        echo "===================="
+        for file in "${files_only_host1[@]}"; do
+            IFS=':' read -r size hash <<< "${host1_files[$file]}"
+            echo "  $file (size=$size)"
+        done
+        echo
+    fi
+    
+    # Report files only on host2
+    if [[ ${#files_only_host2[@]} -gt 0 ]]; then
+        echo "FILES ONLY ON $HOST2:"
+        echo "===================="
+        for file in "${files_only_host2[@]}"; do
+            IFS=':' read -r size hash <<< "${host2_files[$file]}"
+            echo "  $file (size=$size)"
+        done
+        echo
+    fi
+}
+
+# Main execution
+echo "Starting file comparison between $HOST1 and $HOST2"
+echo
+
+# Get file inventories
+host1_inventory="$TEMP_DIR/host1_inventory"
+host2_inventory="$TEMP_DIR/host2_inventory"
+
+get_file_inventory "$HOST1" "$host1_inventory"
+get_file_inventory "$HOST2" "$host2_inventory"
+
+echo
+echo "Generating comparison report..."
+echo
+
+# Generate and display report
+generate_report "$host1_inventory" "$host2_inventory"
+
+echo "Comparison complete."
+```
+
 
 ## Service Option 01
 To automate the restart of a Windows service that runs under a specific user account without requiring manual intervention (e.g., entering the password after a server restart), you can follow these steps. The key is to configure the service to run under the user account while ensuring the credentials are securely stored and the service is set to start automatically.
