@@ -30,11 +30,248 @@
 [Get unique temp path](#get-a-specific-tempdir)  
 [Tests for unique temp path](#tests-for-specific-tempdir)  
 [CSV Testing](#csv-testing)  
-
+[Argparse Option cmd line or environment](#argparse-option-both-cmd-line-and-environment)  
 
 
 
 <!-- Content from Examples1.md -->
+
+## Argparse option both cmd line and environment
+With argparse, I'd like to have the option to set some arguments by either command line or by environment variables.
+What are some good ways to implement this?
+
+Of course! This is a very common and useful pattern for making applications more flexible, especially in containerized or CI/CD environments. The standard precedence you want to achieve is:
+
+1.  **Command-line argument** (highest priority)
+2.  **Environment variable**
+3.  **Hardcoded default value** (lowest priority)
+
+Here are three excellent ways to implement this with `argparse`, ranging from the simplest to the most reusable.
+
+---
+
+### Method 1: The Simple & Direct Approach (Using the `default` Parameter)
+
+This is the most straightforward method for a small number of arguments. You can use `os.getenv()` directly as the `default` value for your argument. `argparse` will only use the `default` if the argument is not provided on the command line.
+
+**How it works:**
+You pass `os.getenv('YOUR_ENV_VAR', 'your_hardcoded_default')` to the `default` parameter of `add_argument`.
+
+**Example:**
+
+```python
+import argparse
+import os
+
+# --- Create the parser ---
+parser = argparse.ArgumentParser(
+    description="A script that can read settings from the command line or environment.",
+    # Use RawTextHelpFormatter to preserve formatting in help text
+    formatter_class=argparse.RawTextHelpFormatter 
+)
+
+# --- Define arguments ---
+parser.add_argument(
+    '-u', '--user',
+    # The default value is fetched from the environment variable 'APP_USER'
+    # If 'APP_USER' is not set, it defaults to 'admin'
+    default=os.getenv('APP_USER', 'admin'),
+    help="Username for the application.\n"
+         "Can also be set with the APP_USER environment variable."
+)
+
+parser.add_argument(
+    '--host',
+    default=os.getenv('APP_HOST', 'localhost'),
+    help="Hostname to connect to.\n"
+         "Can also be set with the APP_HOST environment variable."
+)
+
+# A required argument that can be satisfied by an env var
+parser.add_argument(
+    '--api-key',
+    required=os.getenv('API_KEY') is None, # Required only if env var is not set
+    default=os.getenv('API_KEY'),
+    help="API Key for the service.\n"
+         "Can also be set with the API_KEY environment variable."
+)
+
+
+# --- Parse and use the arguments ---
+args = parser.parse_args()
+
+print(f"Username: {args.user}")
+print(f"Host:     {args.host}")
+print(f"API Key:  {args.api_key}")
+
+```
+
+**How to Run:**
+
+1.  **Using defaults:**
+    ```bash
+    $ python your_script.py
+    Username: admin
+    Host:     localhost
+    usage: your_script.py [-h] [-u USER] [--host HOST] --api-key API_KEY
+    your_script.py: error: the following arguments are required: --api-key
+    ```
+2.  **Using environment variables:**
+    ```bash
+    $ export APP_USER=env_user
+    $ export APP_HOST=192.168.1.100
+    $ export API_KEY=env_secret_key
+    $ python your_script.py
+    Username: env_user
+    Host:     192.168.1.100
+    API Key:  env_secret_key
+    ```
+3.  **Using command-line arguments (overrides env vars):**
+    ```bash
+    $ export APP_USER=env_user
+    $ python your_script.py --user cmd_user --api-key cmd_key
+    Username: cmd_user
+    Host:     localhost
+    API Key:  cmd_key
+    ```
+
+**Pros:**
+*   Extremely simple and requires no extra code.
+*   Very clear and readable for individual arguments.
+
+**Cons:**
+*   `os.getenv` always returns a string. If you need a different type (like `int` or `bool`), you have to perform the type conversion manually after parsing.
+*   Can be repetitive if you have many arguments.
+*   The help message doesn't automatically show the environment variable name unless you add it manually (as shown in the example).
+
+---
+
+### Method 2: The Reusable Approach (Subclassing `ArgumentParser`)
+
+If you use this pattern frequently, creating a custom `ArgumentParser` subclass keeps your code DRY (Don't Repeat Yourself) and makes your argument definitions cleaner.
+
+**How it works:**
+You create a new class that inherits from `argparse.ArgumentParser`. You override its `add_argument` method to accept a new `env_var` keyword. This new method will automatically check the environment and set the `default`.
+
+**Example:**
+
+```python
+import argparse
+import os
+
+class EnvVarArgumentParser(argparse.ArgumentParser):
+    """
+    An ArgumentParser that automatically looks for environment variables.
+    """
+    def add_argument(self, *args, **kwargs):
+        # Check for a custom 'env_var' keyword
+        env_var = kwargs.pop('env_var', None)
+        
+        # If the env_var is specified, get the default from the environment
+        if env_var:
+            # You can use a single variable or a list of fallbacks
+            env_vars = env_var if isinstance(env_var, list) else [env_var]
+            for var in env_vars:
+                if var in os.environ:
+                    # Set the default to the env var value
+                    kwargs['default'] = os.environ[var]
+                    break
+            
+            # Enhance the help string to include the env var
+            help_text = kwargs.get('help', '')
+            env_var_str = ', '.join(env_vars)
+            kwargs['help'] = f"{help_text} (env: {env_var_str})".strip()
+
+        # If 'required' is not set and a default exists, it's not required
+        if 'default' in kwargs:
+            kwargs.setdefault('required', False)
+        
+        super().add_argument(*args, **kwargs)
+
+# --- Create the parser using our custom class ---
+parser = EnvVarArgumentParser(description="A script with a reusable argument parser.")
+
+# --- Define arguments (much cleaner now!) ---
+parser.add_argument('-u', '--user', env_var='APP_USER', default='admin', help="Username.")
+parser.add_argument('--port', env_var='APP_PORT', type=int, default=8080, help="Port.")
+parser.add_argument('--api-key', env_var=['API_KEY', 'SERVICE_KEY'], required=True, help="API Key.")
+parser.add_argument('--enable-feature', action='store_true', help="Enable a feature.")
+
+# --- Parse and use the arguments ---
+args = parser.parse_args()
+
+print(f"Username: {args.user}")
+print(f"Port:     {args.port}")
+print(f"API Key:  {args.api_key}")
+print(f"Feature Enabled: {args.enable_feature}")
+```
+
+**Pros:**
+*   Very clean argument definitions (`parser.add_argument('--user', env_var='APP_USER')`).
+*   Reusable across all your projects.
+*   The logic is centralized in one place.
+*   Automatically handles `type` conversion (e.g., `type=int` works correctly).
+*   Can automatically update the help text.
+
+**Cons:**
+*   Requires more initial setup code (defining the class).
+*   Might be overkill for a very simple script.
+
+---
+
+### Method 3: The Manual Post-Processing Approach
+
+This method involves parsing the arguments as usual and then manually checking for `None` values and replacing them with environment variable values if available.
+
+**How it works:**
+1. Define your arguments normally in `argparse`.
+2. Call `parser.parse_args()`.
+3. After parsing, write explicit `if` statements to check if an argument is still at its default and, if so, try to set it from the environment.
+
+**Example:**
+
+```python
+import argparse
+import os
+
+parser = argparse.ArgumentParser(description="A script with manual post-processing.")
+
+# Define arguments without any env var logic
+parser.add_argument('--user', help="Username for the application.")
+parser.add_argument('--host', default='localhost', help="Hostname to connect to.")
+
+args = parser.parse_args()
+
+# --- Post-processing logic ---
+# If --user was not provided on the command line, args.user will be None.
+if args.user is None:
+    args.user = os.getenv('APP_USER', 'admin') # Fallback to env var, then hardcoded
+
+# If --host was not provided, it will be 'localhost'. We can still let an env var override it.
+if args.host == 'localhost': # Check against the default
+    args.host = os.getenv('APP_HOST', args.host) # Fallback to env var
+
+
+print(f"Username: {args.user}")
+print(f"Host:     {args.host}")
+
+```
+
+**Pros:**
+*   Very explicit and easy to follow the logic.
+*   Gives you maximum flexibility for complex fallback scenarios (e.g., check env var A, then env var B, then a config file, etc.).
+
+**Cons:**
+*   Verbose and can lead to a lot of boilerplate `if` statements.
+*   The logic is separated from the argument definition, which can make it harder to maintain.
+
+---
+
+### Recommendation
+
+*   **For most cases:** **Method 1** is perfect. It's simple, Pythonic, and gets the job done with minimal fuss.
+*   **For larger applications or shared libraries:** **Method 2** is the superior choice. It promotes clean, reusable, and maintainable code.
+*   **For complex configuration logic:** **Method 3** gives you the explicit control you might need, but it should be used sparingly.
 
 ## Print Repo Info
 ```python
