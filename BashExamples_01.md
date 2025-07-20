@@ -1,0 +1,272 @@
+[File Permission Functions](#file-permission-functions)  
+
+
+## File Permission Functions
+```bash
+#!/bin/bash
+#
+# A collection of Bash functions for managing file permissions and line endings.
+# - set_file_permissions: Changes permissions based on file suffix.
+# - set_shebang_executable: Makes scripts with shebangs executable.
+# - convert_windows_to_unix_endings: Converts CRLF to LF line endings.
+#
+
+# --- Function 1: Set File Permissions by Suffix ---
+
+# Function: set_file_permissions
+# Usage: set_file_permissions <directory> <mode> <suffix1> <suffix2> ...
+#   - directory: The target directory to search.
+#   - mode: "writable" or "non-writable".
+#   - suffixes: One or more file suffixes to match (case-insensitive).
+#
+# Description:
+#   Sets permissions for files matching given suffixes within a directory.
+#   - "writable": Sets ug=rw,o= (read/write for user/group, nothing for others).
+#   - "non-writable": Removes write permission for all (a-w).
+#   In both modes, execute permissions are preserved for files that are
+#   already executable by using the 'X' mode with chmod.
+#
+# Returns:
+#   The number of files for which permission changes failed. Exits with
+#   status 1 on invalid input.
+set_file_permissions() {
+    local dir="$1"
+    local mode="$2"
+    shift 2
+    local suffixes=("$@")
+    local error_count=0
+
+    if [[ "$mode" != "writable" && "$mode" != "non-writable" ]]; then
+        echo "Error (set_file_permissions): Mode must be 'writable' or 'non-writable'." >&2
+        return 1
+    fi
+
+    if [[ ! -d "$dir" ]]; then
+        echo "Error (set_file_permissions): Directory '$dir' does not exist." >&2
+        return 1
+    fi
+
+    if [[ ${#suffixes[@]} -eq 0 ]]; then
+        echo "Warning (set_file_permissions): No suffixes provided. Nothing to do." >&2
+        return 0
+    fi
+
+    local find_args=("find" "$dir" "-type" "f")
+    find_args+=("\(")
+    for suffix in "${suffixes[@]}"; do
+        find_args+=("-iname" "*.$suffix" "-o")
+    done
+    unset 'find_args[${#find_args[@]}-1]'
+    find_args+=("\)")
+
+    local chmod_perms
+    case "$mode" in
+        "writable")
+            chmod_perms="ug=rw,o=,a+X"
+            ;;
+        "non-writable")
+            chmod_perms="a-w,a+X"
+            ;;
+    esac
+
+    local file
+    while IFS= read -r -d '' file; do
+        if ! chmod "$chmod_perms" "$file"; then
+            echo "Failed to set '$mode' permissions on: $file" >&2
+            ((error_count++))
+        fi
+    done < <("${find_args[@]}" -print0)
+
+    return "$error_count"
+}
+
+
+# --- Function 2: Set Shebang Files Executable ---
+
+# Function: set_shebang_executable
+# Usage: set_shebang_executable <directory>
+#   - directory: The target directory to search recursively.
+#
+# Description:
+#   Recursively finds all files within the given directory that start with a
+#   shebang line (e.g., #!/bin/bash) and makes them executable for all users
+#   (user, group, and others) by adding the execute permission (a+x).
+#
+# Returns:
+#   The number of files for which permission changes failed. Exits with
+#   status 1 on invalid input. Also prints a summary of actions to stdout.
+set_shebang_executable() {
+    local dir="$1"
+    local changed_count=0
+    local error_count=0
+
+    if [[ -z "$dir" ]]; then
+        echo "Error (set_shebang_executable): Directory argument is required." >&2
+        return 1
+    fi
+
+    if [[ ! -d "$dir" ]]; then
+        echo "Error (set_shebang_executable): Directory '$dir' does not exist." >&2
+        return 1
+    fi
+
+    local file
+    while IFS= read -r -d '' file; do
+        local first_line
+        read -r first_line < "$file"
+
+        if [[ "$first_line" == "#!"* ]]; then
+            echo "Found shebang in: $file. Setting executable..."
+            if chmod a+x "$file"; then
+                ((changed_count++))
+            else
+                echo "Failed to set executable permission on: $file" >&2
+                ((error_count++))
+            fi
+        fi
+    done < <(find "$dir" -type f -print0)
+
+    echo "-----------------------------------------"
+    echo "Shebang Scan Complete."
+    echo "Files made executable: $changed_count"
+    echo "Errors: $error_count"
+    echo "-----------------------------------------"
+
+    return "$error_count"
+}
+
+
+# --- Function 3: Convert Windows to Unix Line Endings ---
+
+# Function: convert_windows_to_unix_endings
+# Usage: convert_windows_to_unix_endings <directory>
+#   - directory: The target directory to search recursively.
+#
+# Description:
+#   Recursively finds all text files within the given directory that use
+#   Windows-style line endings (CRLF or '\r\n') and converts them to
+#   Unix-style line endings (LF or '\n'). It avoids modifying binary files.
+#   It uses the 'dos2unix' command if available for efficiency, otherwise
+#   it falls back to using 'sed'.
+#
+# Returns:
+#   The number of files for which conversion failed. Exits with status 1
+#   on invalid input or if no conversion tool is found. Also prints a
+#   summary of actions to stdout.
+convert_windows_to_unix_endings() {
+    local dir="$1"
+    local converted_count=0
+    local error_count=0
+
+    if [[ -z "$dir" ]]; then
+        echo "Error (convert_windows_to_unix_endings): Directory argument is required." >&2
+        return 1
+    fi
+
+    if [[ ! -d "$dir" ]]; then
+        echo "Error (convert_windows_to_unix_endings): Directory '$dir' does not exist." >&2
+        return 1
+    fi
+
+    local converter
+    if command -v dos2unix &>/dev/null; then
+        converter="dos2unix"
+    elif command -v sed &>/dev/null; then
+        converter="sed"
+    else
+        echo "Error (convert_windows_to_unix_endings): Neither 'dos2unix' nor 'sed' command found." >&2
+        return 1
+    fi
+    echo "Using '$converter' for line ending conversion."
+
+    local file
+    while IFS= read -r -d '' file; do
+        if [[ "$(file -b --mime-type "$file")" != text/* ]]; then
+            continue
+        fi
+
+        if grep -q $'\r' "$file"; then
+            echo "Windows line endings detected in: $file. Converting..."
+            local success=0
+            if [[ "$converter" == "dos2unix" ]]; then
+                if dos2unix "$file" 2>/dev/null; then
+                    success=1
+                fi
+            else # Fallback to sed
+                if sed -i 's/\r$//' "$file"; then
+                    success=1
+                fi
+            fi
+
+            if [[ $success -eq 1 ]]; then
+                ((converted_count++))
+            else
+                echo "Failed to convert file: $file" >&2
+                ((error_count++))
+            fi
+        fi
+    done < <(find "$dir" -type f -print0)
+
+    echo "-----------------------------------------"
+    echo "Line Ending Conversion Complete."
+    echo "Files converted to Unix endings: $converted_count"
+    echo "Errors: $error_count"
+    echo "-----------------------------------------"
+
+    return "$error_count"
+}
+
+
+################################################################################
+#                                                                              #
+#                            --- EXAMPLE USAGE ---                             #
+#                                                                              #
+#   To use these examples, uncomment the desired block and run this script.    #
+#                                                                              #
+################################################################################
+
+# --- Example for set_file_permissions ---
+# echo "--- Running Example for set_file_permissions ---"
+# mkdir -p /tmp/test_perms
+# touch /tmp/test_perms/file.txt /tmp/test_perms/file.log /tmp/test_perms/archive.zip
+# chmod 777 /tmp/test_perms/*
+# echo "Before:"
+# ls -l /tmp/test_perms
+# set_file_permissions "/tmp/test_perms" "writable" "txt" "log"
+# echo "After:"
+# ls -l /tmp/test_perms
+# echo "------------------------------------------------"
+# echo ""
+
+
+# --- Example for set_shebang_executable ---
+# echo "--- Running Example for set_shebang_executable ---"
+# mkdir -p /tmp/test_shebang
+# echo "#!/bin/bash" > /tmp/test_shebang/script1.sh
+# echo "Just some text" > /tmp/test_shebang/textfile.txt
+# echo "#!/usr/bin/env python3" > "/tmp/test_shebang/a script with spaces"
+# chmod a-x /tmp/test_shebang/*
+# echo "Before:"
+# ls -l /tmp/test_shebang
+# set_shebang_executable "/tmp/test_shebang"
+# echo "After:"
+# ls -l /tmp/test_shebang
+# echo "------------------------------------------------"
+# echo ""
+
+
+# --- Example for convert_windows_to_unix_endings ---
+# echo "--- Running Example for convert_windows_to_unix_endings ---"
+# mkdir -p /tmp/test_endings
+# printf "Hello\r\nWorld\r\n" > /tmp/test_endings/windows_file.txt
+# printf "Hello\nWorld\n" > /tmp/test_endings/unix_file.txt
+# printf "Mixed\r\nAnd\nNormal\n" > "/tmp/test_endings/a mixed file with spaces"
+# echo "Before (file command output):"
+# file /tmp/test_endings/*
+# convert_windows_to_unix_endings "/tmp/test_endings"
+# echo "After (file command output):"
+# file /tmp/test_endings/*
+# echo "------------------------------------------------"
+# echo ""
+
+```
