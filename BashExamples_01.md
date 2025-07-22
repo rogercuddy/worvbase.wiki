@@ -88,6 +88,21 @@ fix_python_shebangs() {
 
 # fix_python_shebangs "/opt/my-portable-python"
 
+# --- Main Execution Block ---
+# This allows the script to be run directly from the command line.
+# The check prevents this block from running if the script is sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    # Check for the correct number of arguments
+    if [[ $# -ne 1 ]]; then
+        echo "Usage: $0 <python_install_dir>"
+        echo "Example: $0 /opt/my-portable-python"
+        exit 1
+    fi
+
+    # Call the main function, passing the first command-line argument
+    fix_python_shebangs "$1"
+fi
+
 ```
 
 ## File Permission Functions
