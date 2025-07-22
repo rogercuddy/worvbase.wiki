@@ -1,6 +1,95 @@
 [File Permission Functions](#file-permission-functions)  
 
 
+## Fix python shebangs
+```bash
+#!/bin/bash
+
+# Function: fix_python_shebangs
+# Usage: fix_python_shebangs <python_install_dir>
+#
+# Description:
+#   Scans the 'bin' directory of a relocated Python installation and
+#   corrects the hardcoded shebang lines in scripts like 'pip', 'wheel',
+#   'easy_install', etc. This makes them point to the python interpreter
+#   in their new location.
+#
+#   This is a necessary post-relocation step for builds created with --prefix,
+#   as the original prefix path is hardcoded into these scripts.
+#
+# Arguments:
+#   python_install_dir: The root path of your relocated Python installation.
+#
+# Returns:
+#   0 on success, 1 on error.
+
+fix_python_shebangs() {
+    local install_dir="$1"
+    local error_count=0
+
+    if [[ -z "$install_dir" ]]; then
+        echo "Error: Installation directory argument is required." >&2
+        return 1
+    fi
+
+    # Resolve to an absolute path
+    install_dir=$(cd "$install_dir" && pwd)
+
+    local bin_dir="$install_dir/bin"
+    if [[ ! -d "$bin_dir" ]]; then
+        echo "Error: 'bin' directory not found in '$install_dir'." >&2
+        return 1
+    fi
+
+    local new_python_path="$bin_dir/python3.11" # Adjust version if needed
+    if [[ ! -x "$new_python_path" ]]; then
+        echo "Error: Python executable not found at '$new_python_path'." >&2
+        return 1
+    fi
+
+    echo "Scanning for scripts in: $bin_dir"
+    echo "Setting shebang to: #!$new_python_path"
+
+    # Find all files in the bin directory, but exclude the python executable itself
+    # and any symlinks to it to avoid processing them.
+    find "$bin_dir" -type f | while IFS= read -r file; do
+        # Skip the main python executable and its direct symlinks
+        if [[ "$(basename "$file")" == "python"* ]]; then
+            continue
+        fi
+
+        # Check if the first line is a shebang pointing to a python interpreter
+        if head -n 1 "$file" | grep -q -E "^#!.*python.*$"; then
+            echo "Fixing shebang in: $(basename "$file")"
+            # Use sed to replace the first line with the new, correct shebang
+            # The use of '|' as a delimiter avoids issues with '/' in paths.
+            if ! sed -i.bak "1s|.*|#!$new_python_path|" "$file"; then
+                echo "Error: Failed to fix shebang in '$file'" >&2
+                ((error_count++))
+            else
+                # Remove the backup file on success
+                rm -f "$file.bak"
+            fi
+        fi
+    done
+
+    if [[ $error_count -gt 0 ]]; then
+        echo "Finished with $error_count errors."
+        return 1
+    fi
+
+    echo "Shebang fix-up complete."
+    return 0
+}
+
+
+# --- Example Usage ---
+# Assume you have moved your Python installation to /opt/my-portable-python
+
+# fix_python_shebangs "/opt/my-portable-python"
+
+```
+
 ## File Permission Functions
 ```bash
 #!/bin/bash
