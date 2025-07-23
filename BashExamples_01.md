@@ -1,5 +1,190 @@
 [File Permission Functions](#file-permission-functions)  
+[Fix python shebangs](#fix-python-shebangs)  
+[Find dependencies](#find-dependencies)  
 
+
+## Find dependencies
+```bash
+#!/bin/bash
+
+# Function: find_external_deps
+# Usage: find_external_deps <python_install_dir>
+#
+# Description:
+#   Scans a Python installation directory to find all external shared library
+#   dependencies (.so files). It inspects the main python executable and all
+#   .so files within the installation, and then filters the list to exclude
+#   common system libraries and libraries already present in the package.
+#
+#   This script is the perfect tool to use before the "Bundle External Libraries"
+#   step in the build guide to identify exactly which files you need to copy.
+#
+# Arguments:
+#   python_install_dir: The root path of your Python installation (e.g., the
+#                       './staging/opt/python-3.11' directory from the guide).
+#
+# Returns:
+#   Prints a unique list of absolute paths to external shared libraries required
+#   by the installation. Exits with status 1 on error.
+
+find_external_deps() {
+    local install_dir="$1"
+
+    if [[ -z "$install_dir" ]]; then
+        echo "Error: Installation directory argument is required." >&2
+        return 1
+    fi
+
+    # Resolve to an absolute path to make filtering reliable
+    install_dir=$(cd "$install_dir" && pwd)
+
+    if [[ ! -d "$install_dir" ]]; then
+        echo "Error: Directory '$install_dir' does not exist." >&2
+        return 1
+    fi
+
+    echo "Scanning for dependencies in: $install_dir"
+
+    # Find all executables and shared objects in the installation directory
+    local files_to_check
+    files_to_check=$(find "$install_dir" -type f \( -name "*.so" -o -name "*.so.*" -o -executable \))
+
+    # Run ldd on all found files, collect the paths, and filter them
+    ldd $files_to_check 2>/dev/null | \
+        # Extract the library path (the 3rd field in lines containing '=>')
+        awk '/=>/ {print $3}' | \
+        # Filter out libraries that are inside our installation directory
+        grep -v "^$install_dir" | \
+        # Filter out common system libraries that we don't want to bundle
+        grep -vE 'libc.so|libm.so|libdl.so|libpthread.so|ld-linux|linux-vdso' | \
+        # Sort the list to make it unique
+        sort -u
+}
+
+
+# --- Main Execution Block ---
+# This allows the script to be run directly from the command line.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    if [[ $# -ne 1 ]]; then
+        echo "Usage: $0 <python_install_dir>"
+        echo "Example: $0 ./staging/opt/python-3.11"
+        exit 1
+    fi
+
+    echo "------------------------------------------------------------------"
+    echo "The following external shared libraries are required:"
+    echo "------------------------------------------------------------------"
+    find_external_deps "$1"
+    echo "------------------------------------------------------------------"
+    echo "Consider bundling these files into your package's lib/ directory."
+fi
+```
+
+### How to Use This Script
+
+1.  Follow the `python_build_guide` up to the end of **Step 4 (Build and Install Python)**.
+2.  Run this new script, pointing it at your staging directory:
+    ```bash
+    chmod +x ./find_dependencies.sh
+    ./find_dependencies.sh ./staging/opt/python-3.11
+    ```
+3.  The script will output a list of paths, for example:
+    ```
+    /usr/lib/x86_64-linux-gnu/libreadline.so.8
+    /usr/lib/x86_64-linux-gnu/libncursesw.so.6
+    /usr/lib/x86_64-linux-gnu/libtinfo.so.6
+    /usr/lib/x86_64-linux-gnu/libssl.so.3
+    /usr/lib/x86_64-linux-gnu/libcrypto.so.3
+    ...and so on
+    ```
+4.  You can then feed this list directly into a `cp` command to perform **Step 5 (Bundle External Libraries)** from the guide, but now for *all* dependencies:
+    ```bash
+    STAGED_LIB_DIR="./staging/opt/python-3.11/lib"
+    ./find_dependencies.sh ./staging/opt/python-3.11 | xargs -I {} cp {} "$STAGED_LIB_DIR"
+    ```
+Of course. To get a complete list of all shared library dependencies (called shared objects or `.so` files on Linux, equivalent to Windows DLLs), you need to recursively check every binary and every shared object file inside your portable Python installation.
+
+The `ldd` command is the right tool, but running it on every single file manually would be tedious. The script below automates this entire process for you. It will:
+1.  Find all executables and shared libraries within your Python directory.
+2.  Run `ldd` on each one.
+3.  Aggregate all the results.
+4.  Filter the list to show only the *external* libraries that you would need to bundle, excluding standard system libraries that shouldn't be moved.
+
+This gives you a complete "shopping list" of libraries to copy into your `lib/` directory, just like you did for OpenSSL in the build guide.
+
+
+```bash
+#!/bin/bash
+
+# Function: find_all_deps
+# Usage: find_all_deps <python_install_dir>
+#
+# Description:
+#   Recursively scans a directory (like a portable Python installation)
+#   to find all external shared library (.so) dependencies.
+#
+#   It runs 'ldd' on every executable and shared object within the directory,
+#   then filters the results to produce a clean, unique list of required
+#   libraries that are NOT part of the installation itself and are not
+#   fundamental system libraries (like libc, libpthread).
+#
+#   This is useful for identifying which libraries you need to bundle to
+#   make an application truly portable.
+#
+# Arguments:
+#   python_install_dir: The root path of your installation to scan.
+#
+# Returns:
+#   Prints a unique list of external library paths, one per line.
+#   Exits with status 1 on error.
+
+find_all_deps() {
+    local install_dir="$1"
+
+    if [[ -z "$install_dir" ]]; then
+        echo "Error: Installation directory argument is required." >&2
+        return 1
+    fi
+
+    # Resolve to an absolute path to make filtering reliable
+    install_dir=$(cd "$install_dir" && pwd)
+
+    if [[ ! -d "$install_dir" ]]; then
+        echo "Error: Directory '$install_dir' does not exist." >&2
+        return 1
+    fi
+
+    echo "Scanning for all binaries and libraries in: $install_dir"
+    echo "-------------------------------------------------------"
+
+    # Find all files, run ldd on them, and process the output in a pipeline.
+    # 2>/dev/null suppresses "not a dynamic executable" errors from ldd.
+    find "$install_dir" -type f -exec ldd {} \; 2>/dev/null | \
+        # 1. Look for lines indicating a library path
+        grep '=>' | \
+        # 2. Extract the full path of the library (the 3rd field)
+        awk '{print $3}' | \
+        # 3. Filter out libraries that are already inside our installation
+        grep -v "^$install_dir" | \
+        # 4. Sort the list and get unique entries
+        sort -u | \
+        # 5. Filter out fundamental system libraries that should not be bundled
+        grep -vE 'libc.so|libpthread.so|libm.so|libdl.so|librt.so|ld-linux|linux-vdso'
+}
+
+
+# --- Main Execution Block ---
+# This allows the script to be run directly from the command line.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    if [[ $# -ne 1 ]]; then
+        echo "Usage: $0 <python_install_dir>"
+        echo "Example: $0 /opt/my-portable-python"
+        exit 1
+    fi
+
+    find_all_deps "$1"
+fi
+```
 
 ## Fix python shebangs
 ```bash
