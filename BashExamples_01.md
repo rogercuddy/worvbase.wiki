@@ -2,6 +2,11 @@
 [Fix python shebangs](#fix-python-shebangs)  
 [Find dependencies](#find-dependencies)  
 
+## Simple Tools
+```bash
+# count cmd occurence in history
+awk '{sub(/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} /, ""); print $1}' ~/.bash_history | sort | uniq -c | sort -nr
+````
 
 ## Find dependencies
 ```bash
