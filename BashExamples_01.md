@@ -619,68 +619,93 @@ convert_windows_to_unix_endings() {
 
 ## Setup Rel Backup Dirs
 ```bash
-#!/bin/sh
-set -eu
+#!/bin/bash
 
-# Usage: ./fragment.sh /path/to/root
-ROOT=${1:-.}
+# A script to create a timestamped backup directory and manage 'latest' and 'previous' symlinks.
 
-# Ensure ROOT exists and get an absolute path (POSIX)
-if [ ! -d "$ROOT" ]; then
-  echo "ERROR: Root directory '$ROOT' does not exist or is not a directory." >&2
-  exit 1
-fi
-case "$ROOT" in
-  /*) ABS_ROOT=$ROOT ;;
-  *)  cd "$ROOT" && ABS_ROOT=$(pwd -P) ;;
-esac
+# --- Main Function ---
+# This function contains the core logic for creating the backup and rotating symlinks.
+# It returns 0 on success and 1 on failure.
+create_backup_and_rotate_links() {
+  local WORK_DIR="$1"
 
-# Names and paths
-TS=$(date +%Y%m%d_%H%M%S)  # YYYYMMDD_HHMMSS
-NAME="Pre-release_Backup_${TS}"
-NEW_DIR="${ABS_ROOT}/${NAME}"
-LATEST_LINK="${ABS_ROOT}/latest"
-PREVIOUS_LINK="${ABS_ROOT}/previous"
+  # --- Pre-flight Checks ---
 
-# Create the new backup directory
-mkdir -p "$NEW_DIR"
-
-# Safety: if 'latest' exists but is not a symlink, refuse
-if [ -e "$LATEST_LINK" ] && [ ! -L "$LATEST_LINK" ]; then
-  echo "ERROR: '$LATEST_LINK' exists but is not a symlink. Refusing to proceed." >&2
-  exit 2
-fi
-
-# Safety: if 'previous' exists but is not a symlink/dir/file, we still can move it.
-# (No special check needed; we'll rotate it below if present.)
-
-# If 'latest' is a symlink, rotate 'previous' and move 'latest' -> 'previous'
-if [ -L "$LATEST_LINK" ]; then
-  # If a 'previous' already exists, rotate it with a timestamp (and de-dupe if needed)
-  if [ -e "$PREVIOUS_LINK" ] || [ -L "$PREVIOUS_LINK" ]; then
-    ROTATE="${PREVIOUS_LINK}.${TS}"
-    i=1
-    while [ -e "$ROTATE" ] || [ -L "$ROTATE" ]; do
-      ROTATE="${PREVIOUS_LINK}.${TS}.${i}"
-      i=$((i+1))
-    done
-    mv -f "$PREVIOUS_LINK" "$ROTATE"
+  # Check if the work directory argument was provided to the function.
+  if [ -z "${WORK_DIR}" ]; then
+    echo "Error: No work directory specified." >&2
+    return 1
   fi
 
-  # Move (rename) the 'latest' symlink to become 'previous' (keeps the same target)
-  mv -f "$LATEST_LINK" "$PREVIOUS_LINK"
+  # Check if the specified work directory exists and is a directory.
+  if [ ! -d "${WORK_DIR}" ]; then
+    echo "Error: Work directory '${WORK_DIR}' not found or is not a directory." >&2
+    return 1
+  fi
+
+  echo "Starting backup process in: ${WORK_DIR}"
+
+  # Use a subshell to change directory, so we don't affect the script's main environment.
+  (
+    cd "${WORK_DIR}" || return 1
+
+    # 1. Create the new timestamped directory.
+    # Format: Pre-release_Backup_YYYYMMDD_HHMMSS
+    local TIMESTAMP
+    TIMESTAMP=$(date +'%Y%m%d_%H%M%S')
+    local NEW_DIR_NAME="Pre-release_Backup_${TIMESTAMP}"
+
+    echo "Creating new backup directory: ${NEW_DIR_NAME}"
+    mkdir -p "${NEW_DIR_NAME}"
+
+    # 2. Manage the 'latest' and 'previous' symlinks.
+    # Check if a 'latest' symlink already exists.
+    if [ -L "latest" ]; then
+      echo "'latest' symlink exists. Rotating links."
+      
+      # If 'previous' already exists, remove it first.
+      if [ -L "previous" ]; then
+        echo "Removing old 'previous' symlink."
+        rm "previous"
+      fi
+      
+      # Rename the current 'latest' to 'previous'.
+      echo "Renaming 'latest' to 'previous'."
+      mv "latest" "previous"
+    else
+      echo "'latest' symlink does not exist. No rotation needed."
+    fi
+
+    # 3. Create the new 'latest' symlink to point to our new directory.
+    echo "Creating new 'latest' symlink pointing to ${NEW_DIR_NAME}"
+    ln -s "${NEW_DIR_NAME}" "latest"
+
+    echo "Backup process complete."
+    echo "  latest -> $(readlink latest)"
+    if [ -L "previous" ]; then
+      echo "  previous -> $(readlink previous)"
+    fi
+  )
+  
+  # Return the exit status of the subshell
+  return $?
+}
+
+
+# --- Script Entry Point ---
+
+# Ensure a directory is provided as a command-line argument.
+if [ -z "$1" ]; then
+  echo "Usage: $0 <path_to_work_directory>"
+  exit 1
 fi
 
-# Create new 'latest' -> NEW_DIR (absolute symlink)
-# Remove any leftover 'latest' first just in case
-[ -e "$LATEST_LINK" ] || [ -L "$LATEST_LINK" ] && rm -f "$LATEST_LINK"
-ln -s "$NEW_DIR" "$LATEST_LINK"
-
-echo "Created: $NEW_DIR"
-echo "latest -> $NEW_DIR"
-if [ -L "$PREVIOUS_LINK" ]; then
-  PREV_TARGET=$(ls -ld "$PREVIOUS_LINK" 2>/dev/null | awk '{print $NF}')
-  echo "previous -> $PREV_TARGET"
+# Call the main function with the first command-line argument.
+if create_backup_and_rotate_links "$1"; then
+  echo "Operation completed successfully."
+else
+  echo "Operation failed."
+  exit 1
 fi
 
 ```
