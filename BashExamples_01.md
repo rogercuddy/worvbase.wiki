@@ -3,6 +3,7 @@
 [Fix python shebangs](#fix-python-shebangs)  
 [Find dependencies](#find-dependencies)  
 [Date Command Format Codes](#date-command-format-codes)  
+[Setup Rel Backup Dirs](#setup-rel-backup-dirs)  
 
 
 ## Simple Tools
@@ -616,3 +617,70 @@ convert_windows_to_unix_endings() {
 
 ```
 
+## Setup Rel Backup Dirs
+```bash
+#!/bin/sh
+set -eu
+
+# Usage: ./fragment.sh /path/to/root
+ROOT=${1:-.}
+
+# Ensure ROOT exists and get an absolute path (POSIX)
+if [ ! -d "$ROOT" ]; then
+  echo "ERROR: Root directory '$ROOT' does not exist or is not a directory." >&2
+  exit 1
+fi
+case "$ROOT" in
+  /*) ABS_ROOT=$ROOT ;;
+  *)  cd "$ROOT" && ABS_ROOT=$(pwd -P) ;;
+esac
+
+# Names and paths
+TS=$(date +%Y%m%d_%H%M%S)  # YYYYMMDD_HHMMSS
+NAME="Pre-release_Backup_${TS}"
+NEW_DIR="${ABS_ROOT}/${NAME}"
+LATEST_LINK="${ABS_ROOT}/latest"
+PREVIOUS_LINK="${ABS_ROOT}/previous"
+
+# Create the new backup directory
+mkdir -p "$NEW_DIR"
+
+# Safety: if 'latest' exists but is not a symlink, refuse
+if [ -e "$LATEST_LINK" ] && [ ! -L "$LATEST_LINK" ]; then
+  echo "ERROR: '$LATEST_LINK' exists but is not a symlink. Refusing to proceed." >&2
+  exit 2
+fi
+
+# Safety: if 'previous' exists but is not a symlink/dir/file, we still can move it.
+# (No special check needed; we'll rotate it below if present.)
+
+# If 'latest' is a symlink, rotate 'previous' and move 'latest' -> 'previous'
+if [ -L "$LATEST_LINK" ]; then
+  # If a 'previous' already exists, rotate it with a timestamp (and de-dupe if needed)
+  if [ -e "$PREVIOUS_LINK" ] || [ -L "$PREVIOUS_LINK" ]; then
+    ROTATE="${PREVIOUS_LINK}.${TS}"
+    i=1
+    while [ -e "$ROTATE" ] || [ -L "$ROTATE" ]; do
+      ROTATE="${PREVIOUS_LINK}.${TS}.${i}"
+      i=$((i+1))
+    done
+    mv -f "$PREVIOUS_LINK" "$ROTATE"
+  fi
+
+  # Move (rename) the 'latest' symlink to become 'previous' (keeps the same target)
+  mv -f "$LATEST_LINK" "$PREVIOUS_LINK"
+fi
+
+# Create new 'latest' -> NEW_DIR (absolute symlink)
+# Remove any leftover 'latest' first just in case
+[ -e "$LATEST_LINK" ] || [ -L "$LATEST_LINK" ] && rm -f "$LATEST_LINK"
+ln -s "$NEW_DIR" "$LATEST_LINK"
+
+echo "Created: $NEW_DIR"
+echo "latest -> $NEW_DIR"
+if [ -L "$PREVIOUS_LINK" ]; then
+  PREV_TARGET=$(ls -ld "$PREVIOUS_LINK" 2>/dev/null | awk '{print $NF}')
+  echo "previous -> $PREV_TARGET"
+fi
+
+```
