@@ -1,6 +1,9 @@
+[Simple Tools](#simple-tools)  
 [File Permission Functions](#file-permission-functions)  
 [Fix python shebangs](#fix-python-shebangs)  
 [Find dependencies](#find-dependencies)  
+[Date Command Format Codes](#date-command-format-codes)  
+
 
 ## Simple Tools
 ```bash
@@ -564,3 +567,52 @@ convert_windows_to_unix_endings() {
 # echo ""
 
 ```
+
+## Date Command Format Codes
+```markdown
+| Code        | Meaning                          | Example                  |
+| ----------- | -------------------------------- | ------------------------ |
+| **%Y**      | Year (4-digit)                   | 2025                     |
+| **%y**      | Year (2-digit)                   | 25                       |
+| **%C**      | Century                          | 20                       |
+| **%G**      | ISO 8601 year                    | 2025                     |
+| **%g**      | ISO 8601 year (2-digit)          | 25                       |
+| **%m**      | Month (01–12)                    | 08                       |
+| **%B**      | Full month name                  | August                   |
+| **%b** / %h | Abbrev. month                    | Aug                      |
+| **%d**      | Day of month (01–31)             | 20                       |
+| **%e**      | Day of month (space padded)      | 20                       |
+| **%j**      | Day of year (001–366)            | 232                      |
+| **%A**      | Full weekday name                | Wednesday                |
+| **%a**      | Abbrev. weekday                  | Wed                      |
+| **%u**      | Day of week (1–7, Mon=1)         | 3                        |
+| **%w**      | Day of week (0–6, Sun=0)         | 3                        |
+| **%U**      | Week number (Sun first)          | 33                       |
+| **%W**      | Week number (Mon first)          | 34                       |
+| **%V**      | ISO week number (Mon first)      | 34                       |
+| **%H**      | Hour (00–23)                     | 13                       |
+| **%k**      | Hour (0–23, space pad)           | 13                       |
+| **%I**      | Hour (01–12)                     | 01                       |
+| **%l**      | Hour (1–12, space pad)           | 1                        |
+| **%M**      | Minute (00–59)                   | 45                       |
+| **%S**      | Seconds (00–60, leap)            | 07                       |
+| **%N**      | Nanoseconds                      | 123456789                |
+| **%p**      | AM/PM                            | PM                       |
+| **%P**      | am/pm (lowercase)                | pm                       |
+| **%r**      | 12-hour clock (hh\:mm\:ss AM/PM) | 01:45:07 PM              |
+| **%R**      | 24-hour hh\:mm                   | 13:45                    |
+| **%T**      | 24-hour hh\:mm\:ss               | 13:45:07                 |
+| **%X**      | Locale time                      | 13:45:07                 |
+| **%Z**      | Time zone name                   | EDT                      |
+| **%z**      | UTC offset (+hhmm)               | -0400                    |
+| **%c**      | Locale date+time                 | Wed Aug 20 13:45:07 2025 |
+| **%D**      | Date mm/dd/yy                    | 08/20/25                 |
+| **%F**      | Date YYYY-MM-DD                  | 2025-08-20               |
+| **%s**      | Epoch seconds                    | 1755711907               |
+| **%x**      | Locale date                      | 08/20/25                 |
+| **%%**      | Literal %                        | %                        |
+| **%n**      | Newline                          | ⏎                        |
+| **%t**      | Tab                              | ↹                        |
+
+```
+
