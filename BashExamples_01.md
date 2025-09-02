@@ -4,13 +4,24 @@
 [Find dependencies](#find-dependencies)  
 [Date Command Format Codes](#date-command-format-codes)  
 [Setup Rel Backup Dirs](#setup-rel-backup-dirs)  
-
+[Find sqlplus directives](#find-sqlplus-directives)  
 
 ## Simple Tools
+### Count cmd occurence in history
 ```bash
 # count cmd occurence in history
 grep -v '^#' ~/.bash_history | awk '{print $1}' | sort | uniq -c | sort -nr
 ````
+### Get directory of current executing script
+```bash
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+echo "This script is located in: $SCRIPT_DIR"
+```
+#### Get physcial path (resolves symlinks)
+```bash
+SCRIPT_DIR="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
+```
+
 
 ## Find dependencies
 ```bash
@@ -708,4 +719,22 @@ else
   exit 1
 fi
 
+```
+
+## Find sqlplus directives
+```bash
+#!/bin/bash
+
+# List of common SQL*Plus directives (add more as needed)
+DIRECTIVES="SET|SPOOL|WHENEVER|PROMPT|PAUSE|EXIT|START|@|@@|CONNECT"
+
+# Root directory to search (default: current directory)
+ROOT="${1:-.}"
+
+# Recursively find .sql files and check for directives
+find "$ROOT" -type f -iname '*.sql' | while read -r file; do
+    if grep -Ei "^\s*($DIRECTIVES)\b" "$file" > /dev/null; then
+        echo "SQL*Plus directive found in: $file"
+    fi
+done
 ```
