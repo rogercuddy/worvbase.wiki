@@ -1,3 +1,6 @@
+
+
+## SQLP Migration General
 <div style="display: flex;">
   <div style="width: 45%; padding-right: 10px;">
   *CG - 5H*
@@ -602,6 +605,764 @@ Install dependencies: `pip install oracledb` or `pip install sqlalchemy oracledb
 
 If your scripts have specific patterns or examples, provide more details for tailored advice!
   </div>
+</div>
 
 
 
+## Score Gk
+```python
+```python
+import os
+import re
+from collections import defaultdict
+import argparse
+
+# List of common SQL*Plus specific directives (case-insensitive, typically at start of line)
+SQLPLUS_DIRECTIVES = [
+    r'^\s*SET\s',          # SET ECHO OFF, etc.
+    r'^\s*ACCEPT\s',       # ACCEPT var PROMPT
+    r'^\s*DEFINE\s',       # DEFINE var = value
+    r'^\s*SPOOL\s',        # SPOOL filename
+    r'^\s*PROMPT\s',       # PROMPT message
+    r'^\s*@\s',            # @script.sql
+    r'^\s*@@\s',           # @@script.sql
+    r'^\s*HOST\s',         # HOST command
+    r'^\s*!\s',            # !command (alternative to HOST)
+    r'^\s*WHENEVER\s',     # WHENEVER SQLERROR
+    r'^\s*COLUMN\s',       # COLUMN col FORMAT
+    r'^\s*BREAK\s',        # BREAK ON col
+    r'^\s*COMPUTE\s',      # COMPUTE SUM
+    r'^\s*TTITLE\s',       # TTITLE 'Title'
+    r'^\s*BTITLE\s',       # BTITLE 'Footer'
+    r'^\s*REPHEADER\s',    # REPHEADER
+    r'^\s*REPFOOTER\s',    # REPFOOTER
+    r'^\s*PAUSE\s',        # PAUSE
+    r'^\s*START\s',        # START script (alternative to @)
+    r'^\s*VARIABLE\s',     # VARIABLE bind_var
+    r'^\s*EXECUTE\s',      # EXECUTE proc (though this can be PL/SQL, often SQL*Plus style)
+    r'^\s*REM\s',          # REM comment (but this is common, maybe not score it highly)
+]
+
+def calculate_sqlplus_dependence(file_path):
+    """
+    Calculate a dependence score for a .sql file based on SQL*Plus directives.
+    Score is the count of matching directive lines (higher = more dependence).
+    """
+    score = 0
+    try:
+        with open(file_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                for pattern in SQLPLUS_DIRECTIVES:
+                    if re.match(pattern, line, re.IGNORECASE):
+                        score += 1
+                        break  # Count once per line, even if multiple matches
+    except Exception as e:
+        print(f"Error reading {file_path}: {e}")
+        return 0  # If file can't be read, score 0
+    return score
+
+def generate_html_report(results, output_file='report.html'):
+    """
+    Generate an HTML report sectioned by subdirectory.
+    """
+    html = """
+    <html>
+    <head>
+        <title>SQL*Plus Dependence Report</title>
+        <style>
+            body { font-family: Arial, sans-serif; }
+            h1 { text-align: center; }
+            h2 { color: #333; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+            th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+            th { background-color: #f2f2f2; }
+            tr:nth-child(even) { background-color: #f9f9f9; }
+            .high-dependence { color: red; }
+            .medium-dependence { color: orange; }
+            .low-dependence { color: green; }
+        </style>
+    </head>
+    <body>
+        <h1>SQL*Plus Dependence Report</h1>
+    """
+    
+    for subdir, files in sorted(results.items()):
+        html += f"<h2>Subdirectory: {subdir}</h2>\n"
+        html += "<table>\n"
+        html += "<tr><th>File</th><th>Dependence Score</th><th>Classification</th></tr>\n"
+        for file, score in sorted(files, key=lambda x: x[1], reverse=True):  # Sort by score descending
+            if score > 10:
+                class_name = 'high-dependence'
+                classification = 'High'
+            elif score > 5:
+                class_name = 'medium-dependence'
+                classification = 'Medium'
+            else:
+                class_name = 'low-dependence'
+                classification = 'Low'
+            html += f"<tr><td>{file}</td><td>{score}</td><td class='{class_name}'>{classification}</td></tr>\n"
+        html += "</table>\n"
+    
+    html += "</body></html>"
+    
+    with open(output_file, 'w', encoding='utf-8') as f:
+        f.write(html)
+    print(f"Report generated: {output_file}")
+
+def main(input_dir):
+    results = defaultdict(list)
+    
+    for root, _, files in os.walk(input_dir):
+        # Get relative subdirectory (empty string for root)
+        subdir = os.path.relpath(root, input_dir)
+        if subdir == '.':
+            subdir = '(root)'
+        
+        for file in files:
+            if file.lower().endswith('.sql'):
+                file_path = os.path.join(root, file)
+                score = calculate_sqlplus_dependence(file_path)
+                results[subdir].append((file, score))
+    
+    generate_html_report(results)
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Scan directory for SQL*Plus dependence in .sql files.")
+    parser.add_argument("input_dir", help="Input directory to scan recursively.")
+    args = parser.parse_args()
+    main(args.input_dir)
+```
+
+## Score GT5
+```python
+#!/usr/bin/env python3
+"""
+Scan a directory for SQL files and score SQL*Plus dependence.
+Outputs an HTML report grouped by subdirectory.
+
+Usage:
+  python scan_sqlplus_dependence.py /path/to/sql --out report.html
+"""
+
+import os
+import re
+import sys
+import argparse
+import datetime
+from collections import defaultdict, Counter
+from html import escape as h
+
+# Weights for directives (tune as needed)
+WEIGHTS = {
+    # Includes and execution/orchestration
+    "include_at": 4,              # @ or @@
+    "include_start": 4,           # START
+    "spool": 3,
+    "prompt": 1,
+    "whenever": 2,
+    "host": 4,                    # HOST or ! at line start
+    "exec": 2,                    # EXEC/EXECUTE (not "execute immediate")
+    "variable": 3,                # VAR/VARIABLE
+    "print": 2,
+    "describe": 2,                # DESC/DESCRIBE
+    "pause": 1,
+    "connect": 2,                 # CONN/CONNECT (not "connect by")
+    "rem": 0.2,                   # REM/REMARK (minor signal)
+    "slash_terminator": 1,        # lone "/" on its own line
+
+    # Formatting/reporting
+    "column": 3,                  # COL/COLUMN
+    "ttitle_btitle": 3,
+    "break": 3,
+    "compute": 3,
+
+    # Define/accept (substitution control)
+    "define_cmd": 3,
+    "undefine_cmd": 2,
+    "accept": 3,
+
+    # SET variants (name-specific bumps; unknown SETs count as set_other=1)
+    "set_serveroutput": 2,
+    "set_define": 2,
+    "set_scan": 2,
+    "set_termout": 2,
+    "set_markup": 3,
+    "set_markup_html": 4,
+    "set_heading": 1,
+    "set_feedback": 1,
+    "set_pagesize": 1,
+    "set_linesize": 1,
+    "set_echo": 1,
+    "set_timing": 1,
+    "set_verify": 1,
+    "set_trimspool": 1,
+    "set_sqlnumber": 1,
+    "set_sqlblanklines": 1,
+    "set_long": 1,
+    "set_longchunksize": 1,
+    "set_colsep": 1,
+    "set_numformat": 1,
+    "set_numwidth": 1,
+    "set_wrap": 1,
+    "set_null": 1,
+    "set_other": 1,
+
+    # Ampersand substitution variables
+    "amp_var_unique": 2.0,        # per distinct &var/&&var
+    "amp_var_extra": 0.2,         # per additional occurrence beyond distinct
+}
+
+SET_NAME_MAP = {
+    # normalize common SET names to keys used above
+    "serveroutput": "set_serveroutput",
+    "define": "set_define",
+    "scan": "set_scan",
+    "termout": "set_termout",
+    "markup": "set_markup",
+    "heading": "set_heading",
+    "feedback": "set_feedback",
+    "pagesize": "set_pagesize",
+    "linesize": "set_linesize",
+    "echo": "set_echo",
+    "timing": "set_timing",
+    "verify": "set_verify",
+    "trimspool": "set_trimspool",
+    "sqlnumber": "set_sqlnumber",
+    "sqlblanklines": "set_sqlblanklines",
+    "long": "set_long",
+    "longchunksize": "set_longchunksize",
+    "colsep": "set_colsep",
+    "numformat": "set_numformat",
+    "numwidth": "set_numwidth",
+    "wrap": "set_wrap",
+    "null": "set_null",
+}
+
+AMP_RE = re.compile(r"&{1,2}([A-Za-z0-9_.$#]+)")
+EXEC_LINE_RE = re.compile(r"^\s*exec(?:ute)?\b", re.IGNORECASE)
+EXEC_IMMEDIATE_RE = re.compile(r"^\s*execute\s+immediate\b", re.IGNORECASE)
+
+def strip_block_comments_from_line(line, in_block):
+    """
+    Remove /* ... */ block comments spanning lines.
+    Returns (line_without_block_comments, new_in_block_state).
+    Note: This is a simple remover and doesn't consider quotes.
+    """
+    out = ""
+    i = 0
+    while i < len(line):
+        if in_block:
+            j = line.find("*/", i)
+            if j == -1:
+                # entire rest is inside block comment
+                return out, True
+            else:
+                i = j + 2
+                in_block = False
+        else:
+            j = line.find("/*", i)
+            if j == -1:
+                out += line[i:]
+                break
+            else:
+                out += line[i:j]
+                i = j + 2
+                in_block = True
+    return out, in_block
+
+def strip_inline_dashdash_comments(line):
+    """
+    Strip -- comments (not in single quotes).
+    """
+    i = 0
+    in_str = False
+    out = []
+    while i < len(line):
+        ch = line[i]
+        if not in_str:
+            if ch == "'" and i + 1 < len(line) and line[i+1] == "'":
+                # start of escaped quote? actually two single-quotes inside string,
+                # but if not in string yet, this starts a string with an escaped quote
+                in_str = True
+                out.append(ch)
+                out.append(line[i+1])
+                i += 2
+                continue
+            if ch == "'":
+                in_str = True
+                out.append(ch)
+                i += 1
+                continue
+            if ch == "-" and i + 1 < len(line) and line[i+1] == "-":
+                break
+            out.append(ch)
+            i += 1
+        else:
+            # in string
+            if ch == "'" and i + 1 < len(line) and line[i+1] == "'":
+                # escaped single-quote within string
+                out.append(ch)
+                out.append(line[i+1])
+                i += 2
+                continue
+            if ch == "'":
+                in_str = False
+                out.append(ch)
+                i += 1
+                continue
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+def detect_start_of_line_token(s, pattern):
+    return re.match(pattern, s, re.IGNORECASE) is not None
+
+def analyze_file(path, root):
+    """
+    Analyze a single .sql file and return a dict with statistics.
+    """
+    counts = Counter()
+    amp_vars = set()
+    amp_occ = 0
+    total_lines = 0
+    in_block = False
+
+    try:
+        text = open(path, "r", encoding="utf-8", errors="ignore").read().splitlines()
+    except Exception as e:
+        return {
+            "relpath": os.path.relpath(path, root),
+            "subdir": os.path.relpath(os.path.dirname(path), root),
+            "error": str(e),
+            "counts": counts,
+            "amp_unique": 0,
+            "amp_occ": 0,
+            "score": 0.0,
+            "lines": 0,
+        }
+
+    for raw in text:
+        total_lines += 1
+        # remove block comments
+        line, in_block = strip_block_comments_from_line(raw, in_block)
+        if not line.strip():
+            # allow slash-terminator on blank-ish lines
+            if raw.strip() == "/":
+                counts["slash_terminator"] += 1
+            continue
+
+        stripped = line.lstrip()
+        low = stripped.lower()
+
+        # skip full-line -- comments
+        if low.startswith("--"):
+            continue
+
+        # lone slash terminator
+        if stripped.strip() == "/":
+            counts["slash_terminator"] += 1
+            continue
+
+        # REM / REMARK
+        if detect_start_of_line_token(stripped, r"^\s*rem(ark)?\b"):
+            counts["rem"] += 1
+            # We still allow & counting below by design (PROMPT/REM often substitute too in SQL*Plus),
+            # but you can comment the next line if you want to suppress & counting in REM lines
+            # continue
+            pass
+
+        # Includes: @, @@
+        if stripped.startswith("@"):
+            counts["include_at"] += 1
+
+        # START filename
+        if detect_start_of_line_token(stripped, r"^\s*start\b"):
+            counts["include_start"] += 1
+
+        # SPOOL
+        if detect_start_of_line_token(stripped, r"^\s*spool\b"):
+            counts["spool"] += 1
+
+        # PROMPT
+        if detect_start_of_line_token(stripped, r"^\s*prompt\b"):
+            counts["prompt"] += 1
+
+        # WHENEVER SQLERROR/OSERROR
+        if detect_start_of_line_token(stripped, r"^\s*whenever\s+(sqlerror|oserror)\b"):
+            counts["whenever"] += 1
+
+        # HOST or leading !
+        if detect_start_of_line_token(stripped, r"^\s*host\b") or re.match(r"^\s*!\b", stripped):
+            counts["host"] += 1
+
+        # EXEC / EXECUTE (avoid 'execute immediate')
+        if EXEC_LINE_RE.match(stripped) and not EXEC_IMMEDIATE_RE.match(stripped):
+            counts["exec"] += 1
+
+        # VARIABLE / VAR
+        if detect_start_of_line_token(stripped, r"^\s*var(iable)?\b"):
+            counts["variable"] += 1
+
+        # PRINT
+        if detect_start_of_line_token(stripped, r"^\s*print\b"):
+            counts["print"] += 1
+
+        # DESC / DESCRIBE
+        if detect_start_of_line_token(stripped, r"^\s*desc(ribe)?\b"):
+            counts["describe"] += 1
+
+        # PAUSE
+        if detect_start_of_line_token(stripped, r"^\s*pause\b"):
+            counts["pause"] += 1
+
+        # COLUMN / COL
+        if detect_start_of_line_token(stripped, r"^\s*col(umn)?\b"):
+            counts["column"] += 1
+
+        # TTITLE / BTITLE
+        if detect_start_of_line_token(stripped, r"^\s*(ttitle|btitle)\b"):
+            counts["ttitle_btitle"] += 1
+
+        # BREAK
+        if detect_start_of_line_token(stripped, r"^\s*break\b"):
+            counts["break"] += 1
+
+        # COMPUTE
+        if detect_start_of_line_token(stripped, r"^\s*compute\b"):
+            counts["compute"] += 1
+
+        # DEFINE / UNDEFINE / ACCEPT
+        if detect_start_of_line_token(stripped, r"^\s*define\b"):
+            counts["define_cmd"] += 1
+        if detect_start_of_line_token(stripped, r"^\s*undefine\b"):
+            counts["undefine_cmd"] += 1
+        if detect_start_of_line_token(stripped, r"^\s*accept\b"):
+            counts["accept"] += 1
+
+        # CONNECT/CONN (avoid 'connect by')
+        if detect_start_of_line_token(stripped, r"^\s*conn(ect)?\b") and "connect by" not in low:
+            counts["connect"] += 1
+
+        # SET ...
+        m = re.match(r"^\s*set\s+(\w+)\b(.*)$", stripped, re.IGNORECASE)
+        if m:
+            name = m.group(1).lower()
+            rest = (m.group(2) or "").lower()
+            key = SET_NAME_MAP.get(name, "set_other")
+            counts[key] += 1
+            if name == "markup" and "html" in rest:
+                counts["set_markup_html"] += 1
+
+        # Count ampersand (& / &&) substitution variables (outside block comments; allow inside quotes)
+        no_inline = strip_inline_dashdash_comments(line)
+        for mm in AMP_RE.finditer(no_inline):
+            var = mm.group(1)
+            amp_occ += 1
+            amp_vars.add(var.upper())
+
+    # Compute score
+    score = 0.0
+    # Directive weights
+    for k, c in counts.items():
+        score += WEIGHTS.get(k, 0) * c
+    # Ampersand contribution (distinct + extras)
+    if amp_occ > 0:
+        distinct = len(amp_vars)
+        extras = max(0, amp_occ - distinct)
+        score += WEIGHTS["amp_var_unique"] * distinct
+        score += WEIGHTS["amp_var_extra"] * extras
+
+    relpath = os.path.relpath(path, root)
+    subdir = os.path.relpath(os.path.dirname(path), root)
+    if subdir == ".":
+        subdir = "(root)"
+
+    return {
+        "relpath": relpath,
+        "subdir": subdir,
+        "counts": dict(counts),
+        "amp_unique": len(amp_vars),
+        "amp_occ": amp_occ,
+        "score": round(score, 2),
+        "lines": total_lines,
+    }
+
+def grade(score):
+    if score < 5:
+        return "Low"
+    if score < 12:
+        return "Moderate"
+    if score < 25:
+        return "High"
+    return "Very High"
+
+def grade_class(score):
+    # CSS class for severity color
+    if score < 5:
+        return "sev-low"
+    if score < 12:
+        return "sev-mod"
+    if score < 25:
+        return "sev-high"
+    return "sev-crit"
+
+def human_counts(counts, amp_unique, amp_occ):
+    # Produce a compact display of top hits
+    items = []
+    for k, c in sorted(counts.items(), key=lambda kv: (WEIGHTS.get(kv[0], 0), kv[1]), reverse=True):
+        if c > 0:
+            items.append(f"{k}:{c}")
+    if amp_occ:
+        items.append(f"ampersand_unique:{amp_unique}")
+        if amp_occ - amp_unique > 0:
+            items.append(f"ampersand_extra:{amp_occ - amp_unique}")
+    return ", ".join(items) if items else "—"
+
+def generate_html(report_title, root, results, weights):
+    by_dir = defaultdict(list)
+    for r in results:
+        by_dir[r["subdir"]].append(r)
+
+    # Sort sections and files by score desc
+    for k in by_dir:
+        by_dir[k].sort(key=lambda r: r["score"], reverse=True)
+    dir_keys = sorted(by_dir.keys(), key=lambda d: (d != "(root)", d.lower()))
+
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    total_files = sum(len(v) for v in by_dir.values())
+    max_score = max((r["score"] for r in results), default=0)
+    avg_score = (sum(r["score"] for r in results) / total_files) if total_files else 0
+
+    # Legend for weights
+    weight_rows = []
+    for k in sorted(weights.keys()):
+        if k.startswith("amp_var"):
+            continue
+        weight_rows.append(f"<tr><td>{h(k)}</td><td class='num'>{weights[k]}</td></tr>")
+    weight_rows.append(f"<tr><td>amp_var_unique</td><td class='num'>{weights['amp_var_unique']} each</td></tr>")
+    weight_rows.append(f"<tr><td>amp_var_extra</td><td class='num'>{weights['amp_var_extra']} each</td></tr>")
+
+    def section_table(dir_name, files):
+        # Folder summary
+        files_count = len(files)
+        folder_avg = sum(f["score"] for f in files) / files_count if files_count else 0
+        folder_max = max((f["score"] for f in files), default=0)
+        rows = []
+        for f in files:
+            sev_class = grade_class(f["score"])
+            sev_label = grade(f["score"])
+            rows.append(
+                "<tr>"
+                f"<td class='num {sev_class}' title='{h(sev_label)}'>{f['score']:.2f}</td>"
+                f"<td>{h(f['relpath'])}</td>"
+                f"<td class='num'>{f['lines']}</td>"
+                f"<td class='details'>{h(human_counts(f['counts'], f['amp_unique'], f['amp_occ']))}</td>"
+                "</tr>"
+            )
+        table = f"""
+        <div class='folder-header'>
+          <h2>{h(dir_name)}</h2>
+          <div class='folder-meta'>
+            Files: {files_count} • Avg score: {folder_avg:.2f} • Max score: {folder_max:.2f}
+          </div>
+        </div>
+        <table class='results'>
+          <thead>
+            <tr><th>Score</th><th>File</th><th>Lines</th><th>SQL*Plus usage (counts)</th></tr>
+          </thead>
+          <tbody>
+            {''.join(rows)}
+          </tbody>
+        </table>
+        """
+        return table
+
+    sections = "\n".join(section_table(k, by_dir[k]) for k in dir_keys)
+
+    html = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>{h(report_title)}</title>
+<style>
+  :root {{
+    --bg: #0b0d10;
+    --fg: #e6eef6;
+    --muted: #a9b3bd;
+    --table-bg: #151a20;
+    --row-alt: #11151a;
+    --border: #2a3139;
+    --low: #2aa198;
+    --mod: #b58900;
+    --high: #cb4b16;
+    --crit: #dc322f;
+    --badge-bg: #2a3139;
+  }}
+  body {{
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+    margin: 24px;
+    line-height: 1.45;
+  }}
+  h1 {{
+    margin: 0 0 6px 0;
+    font-size: 22px;
+  }}
+  .meta {{
+    color: var(--muted);
+    margin-bottom: 18px;
+  }}
+  .summary {{
+    background: var(--table-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin: 12px 0 24px 0;
+    display: flex; gap: 24px; flex-wrap: wrap;
+  }}
+  .summary .item {{
+    min-width: 160px;
+  }}
+  .legend {{
+    background: var(--table-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin: 12px 0 24px 0;
+  }}
+  table {{
+    width: 100%;
+    border-collapse: collapse;
+  }}
+  table.results {{
+    background: var(--table-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 24px;
+  }}
+  table.results thead th {{
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-weight: 600;
+    background: #0f141a;
+  }}
+  table.results tbody td {{
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }}
+  table.results tbody tr:nth-child(odd) td {{
+    background: var(--row-alt);
+  }}
+  td.num {{
+    text-align: right;
+    white-space: nowrap;
+  }}
+  td.details {{
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 12px;
+    color: var(--muted);
+  }}
+  .folder-header {{
+    display: flex; align-items: baseline; gap: 12px; margin-top: 28px;
+  }}
+  .folder-header h2 {{
+    margin: 0;
+    font-size: 18px;
+  }}
+  .folder-meta {{
+    color: var(--muted);
+  }}
+  .sev-low {{ color: var(--low); font-weight: 700; }}
+  .sev-mod {{ color: var(--mod); font-weight: 700; }}
+  .sev-high {{ color: var(--high); font-weight: 700; }}
+  .sev-crit {{ color: var(--crit); font-weight: 700; }}
+  .weights-table {{
+    width: auto;
+    margin-top: 8px;
+  }}
+  .weights-table td {{
+    padding: 4px 8px;
+    border-bottom: 1px dotted var(--border);
+  }}
+</style>
+</head>
+<body>
+  <h1>{h(report_title)}</h1>
+  <div class="meta">
+    Scanned root: <strong>{h(os.path.abspath(root))}</strong><br/>
+    Generated: {h(now)} • Files: {total_files} • Avg score: {avg_score:.2f} • Max score: {max_score:.2f}
+  </div>
+
+  <div class="legend">
+    <strong>Scoring weights</strong>
+    <table class="weights-table">
+      <tbody>
+        {''.join(weight_rows)}
+      </tbody>
+    </table>
+    <div style="margin-top:8px;color:var(--muted)">
+      Overall score = sum(directive_count × weight) + (distinct &vars × {WEIGHTS['amp_var_unique']}) + (extra &occurrences × {WEIGHTS['amp_var_extra']}).
+    </div>
+  </div>
+
+  {sections}
+</body>
+</html>
+"""
+    return html
+
+def scan_dir(root, exts):
+    results = []
+    for dirpath, _, filenames in os.walk(root):
+        for fname in filenames:
+            ext = os.path.splitext(fname)[1].lower()
+            if exts and ext not in exts:
+                continue
+            fpath = os.path.join(dirpath, fname)
+            res = analyze_file(fpath, root)
+            results.append(res)
+    return results
+
+def parse_exts(exts_str):
+    if not exts_str:
+        return {".sql"}
+    parts = [e.strip() for e in exts_str.split(",") if e.strip()]
+    return {e if e.startswith(".") else "." + e for e in parts}
+
+def main():
+    ap = argparse.ArgumentParser(description="Score SQL files by SQL*Plus dependence and generate HTML report.")
+    ap.add_argument("root", help="Root directory to scan")
+    ap.add_argument("--out", "-o", default="sqlplus_dependence_report.html", help="Output HTML file path")
+    ap.add_argument("--ext", default=".sql,.SQL", help="Comma-separated list of file extensions to include (default: .sql,.SQL)")
+    args = ap.parse_args()
+
+    root = os.path.abspath(args.root)
+    if not os.path.isdir(root):
+        print(f"Error: directory not found: {root}", file=sys.stderr)
+        sys.exit(2)
+
+    exts = parse_exts(args.ext)
+    results = scan_dir(root, exts)
+
+    title = "SQL*Plus Dependence Report"
+    html = generate_html(title, root, results, WEIGHTS)
+
+    out_path = os.path.abspath(args.out)
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(html)
+
+    # Console summary
+    total = len(results)
+    max_score = max((r["score"] for r in results), default=0)
+    avg_score = sum(r["score"] for r in results) / total if total else 0
+    print(f"Wrote report: {out_path}")
+    print(f"Scanned files: {total} • Avg score: {avg_score:.2f} • Max score: {max_score:.2f}")
+
+if __name__ == "__main__":
+    main()
+```
