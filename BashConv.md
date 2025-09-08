@@ -2,6 +2,7 @@
 
 <div style="display: flex;">
   <div style="width: 45%; padding-right: 10px;">
+
 ## GPT5-H  
 ### Overview
 Below is a practical, automatable scoring model to estimate the difficulty of converting a Bash script to Python. It produces a 0–100 score per script composed of:
