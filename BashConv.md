@@ -1147,5 +1147,8 @@ The most important question is: **"Should we do a direct port, or should we re-a
 *   A high-scoring script (`XL`) is often a symptom of a process that is poorly suited to a shell environment. A direct, line-by-line conversion would be a mistake, resulting in an un-pythonic, hard-to-maintain mess (`subprocess` hell).
 *   **Action:** For any script scoring above a defined threshold (e.g., 70), a mandatory "Architectural Review" meeting must be held. The goal is not to discuss *how* to convert the script, but *if* it should be converted as-is. The outcome might be to replace the entire script with a call to a new microservice, a database query, or a message queue worker. The score from our tool becomes the trigger for this vital strategic conversation.
 
+### P2
+
+
     </div>
 </div>
