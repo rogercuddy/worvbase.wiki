@@ -2120,8 +2120,43 @@ import time
 from typing import List, Optional
 
 PAGE_SIZE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") and "SC_PAGE_SIZE" in os.sysconf_names else 4096
+class ChunkList(list):
+    """List that allows instance attributes to stash housekeeping state."""
+    pass
 
+def get_allowed_cpus() -> list[int]:
+    """Return the CPUs we’re allowed to run on (cpuset/affinity aware)."""
+    if hasattr(os, "sched_getaffinity"):
+        try:
+            return sorted(os.sched_getaffinity(0))
+        except Exception:
+            pass
+    return list(range(os.cpu_count() or 1))
+
+def hybrid_sleep_until(t_end_ns: int) -> None:
+    """
+    Sleep most of the remaining time, then busy-spin the last ~100µs to avoid
+    oversleep jitter. Uses perf_counter_ns for better resolution.
+    """
+    while True:
+        now = time.perf_counter_ns()
+        remaining = t_end_ns - now
+        if remaining <= 0:
+            return
+        # For longer waits, let the OS sleep almost all of it.
+        if remaining > 200_000:  # >200 µs
+            # leave a small tail for spin
+            time.sleep((remaining - 100_000) / 1e9)
+        else:
+            # final short spin
+            while time.perf_counter_ns() < t_end_ns:
+                pass
+            return
+
+        
 # --------------------------- Parsing & Utilities ---------------------------
+
+
 
 def parse_size(s: str) -> int:
     """
@@ -2296,14 +2331,17 @@ def compute_mem_target_bytes(mem_arg: int, mem_pct: float, mem_free: int, cgroup
 
 # --------------------------- CPU Worker -----------------------------------
 
-def cpu_worker(stop_flag: mp.Value, load_percent: float, window_s: float, set_affinity_cpu: int | None, nice: int | None):
+def cpu_worker(stop_flag: mp.Value, load_percent: float, window_s: float,
+               set_affinity_cpu: int | None, nice: int | None):
     """
-    Busy-sleep cycle to achieve ~load_percent per worker.
-    window_s controls granularity; lower windows = quicker response to stop.
+    Deterministic CPU load generator:
+    - Pins to a target CPU if requested.
+    - Full-spin mode for ~100% load (>=99.5%).
+    - For partial loads, a hybrid of busy-spin + short sleep to smooth jitter.
     """
     pid = os.getpid()
 
-    # Niceness (Unix only; ignored elsewhere)
+    # Niceness (Unix only)
     if nice is not None and hasattr(os, "nice"):
         try:
             os.nice(nice)
@@ -2317,26 +2355,41 @@ def cpu_worker(stop_flag: mp.Value, load_percent: float, window_s: float, set_af
         except Exception:
             pass
 
-    load_percent = max(0.0, min(100.0, float(load_percent)))
-    busy_frac = load_percent / 100.0
+    busy_frac = max(0.0, min(1.0, float(load_percent) / 100.0))
+    # Keep windows reasonably small for smoother control; enforce >=1ms
+    window_ns = max(1_000_000, int(max(1e-6, float(window_s)) * 1e9))
 
-    dummy = 0.0
-    while True:
-        with stop_flag.get_lock():
-            if not stop_flag.value:
-                break
-
-        start = time.perf_counter()
-        # Busy loop
-        while (time.perf_counter() - start) < (busy_frac * window_s):
-            dummy += math.sqrt(12345.6789)
+    # Fast path: ~100% load => pure spin (with occasional stop checks)
+    if busy_frac >= 0.995:
+        dummy = 0.0
+        # Read without lock; acceptable for a stop flag
+        while stop_flag.value:
+            dummy += math.sqrt(dummy + 1.23456789)
             if dummy > 1e12:
                 dummy = 0.0
+        return
 
-        # Sleep for the remainder (if any)
-        remaining = (start + window_s) - time.perf_counter()
-        if remaining > 0:
-            time.sleep(remaining)
+    # Duty-cycle mode with high-resolution timing and hybrid sleep
+    dummy = 0.0
+    check_counter = 0
+    while stop_flag.value:
+        t0 = time.perf_counter_ns()
+        t_busy_end = t0 + int(window_ns * busy_frac)
+
+        # Busy portion
+        while time.perf_counter_ns() < t_busy_end:
+            dummy += math.sqrt(dummy + 1.23456789)
+            if dummy > 1e12:
+                dummy = 0.0
+            # Cheap periodic stop check to remain responsive
+            check_counter += 1
+            if (check_counter & 0x3FFF) == 0 and not stop_flag.value:
+                return
+
+        # Sleep/spin for the remainder of the window
+        t_end = t0 + window_ns
+        hybrid_sleep_until(t_end)
+
 
 # --------------------------- Memory Hogger --------------------------------
 
@@ -2346,9 +2399,9 @@ def allocate_and_touch(total_bytes: int, chunk_bytes: int, touch_every_s: float,
     re-touch to keep it hot.
     """
     if total_bytes <= 0:
-        return []
+        return ChunkList()
 
-    chunks: List[bytearray] = []
+    chunks = ChunkList()
     allocated = 0
     idx = 0
     try:
@@ -2436,6 +2489,8 @@ def main():
     parser.add_argument("--quiet", action="store_true", help="Reduce logging output")
     args = parser.parse_args()
 
+    chunks = ChunkList()
+    
     # Bounds/normalization
     if args.cpus < 0:
         parser.error("--cpus must be >= 0")
@@ -2491,23 +2546,35 @@ def main():
             pass
 
     # Start CPU workers
-    procs: List[mp.Process] = []
-    if n_workers > 0:
-        try:
-            if mp.get_start_method(allow_none=True) != "spawn":
-                mp.set_start_method("spawn", force=True)
-        except RuntimeError:
-            pass  # already set elsewhere
+# Start CPU workers
+procs: List[mp.Process] = []
+if n_workers > 0:
+    # NOTE: default start method is fine; we don't need to force 'spawn' here.
+    allowed = get_allowed_cpus()
+    if not args.quiet:
+        print(f"[info] allowed CPUs (affinity mask): {allowed}")
 
-        for i in range(n_workers):
-            cpu_id = i if (args.affinity and supports_affinity()) else None
-            p = mp.Process(
-                target=cpu_worker,
-                args=(stop_flag, args.percent, args.window, cpu_id, args.nice),
-                daemon=True,
-            )
-            p.start()
-            procs.append(p)
+    if supports_affinity() and args.affinity:
+        if not args.quiet:
+            print("[info] pinning workers to distinct CPUs (best effort)")
+    else:
+        # If the cpuset only exposes a single CPU, tell the user what's up.
+        if supports_affinity() and len(allowed) == 1 and not args.quiet:
+            print("[warn] OS/cgroup limits this process to 1 CPU; "
+                  f"{n_workers} workers will time-slice on CPU {allowed[0]}. "
+                  "Use --affinity after widening the cpuset if you expect parallel cores.")
+
+    for i in range(n_workers):
+        cpu_id = None
+        if supports_affinity() and args.affinity and len(allowed) > 0:
+            cpu_id = allowed[i % len(allowed)]
+        p = mp.Process(
+            target=cpu_worker,
+            args=(stop_flag, args.percent, args.window, cpu_id, args.nice),
+            daemon=True,
+        )
+        p.start()
+        procs.append(p)
 
     # Allocate memory in main process (so we don't COW-duplicate it across children)
     chunks: List[bytearray] = []
