@@ -2547,34 +2547,34 @@ def main():
 
     # Start CPU workers
 # Start CPU workers
-procs: List[mp.Process] = []
-if n_workers > 0:
-    # NOTE: default start method is fine; we don't need to force 'spawn' here.
-    allowed = get_allowed_cpus()
-    if not args.quiet:
-        print(f"[info] allowed CPUs (affinity mask): {allowed}")
-
-    if supports_affinity() and args.affinity:
+    procs: List[mp.Process] = []
+    if n_workers > 0:
+        # NOTE: default start method is fine; we don't need to force 'spawn' here.
+        allowed = get_allowed_cpus()
         if not args.quiet:
-            print("[info] pinning workers to distinct CPUs (best effort)")
-    else:
-        # If the cpuset only exposes a single CPU, tell the user what's up.
-        if supports_affinity() and len(allowed) == 1 and not args.quiet:
-            print("[warn] OS/cgroup limits this process to 1 CPU; "
-                  f"{n_workers} workers will time-slice on CPU {allowed[0]}. "
-                  "Use --affinity after widening the cpuset if you expect parallel cores.")
+            print(f"[info] allowed CPUs (affinity mask): {allowed}")
 
-    for i in range(n_workers):
-        cpu_id = None
-        if supports_affinity() and args.affinity and len(allowed) > 0:
-            cpu_id = allowed[i % len(allowed)]
-        p = mp.Process(
-            target=cpu_worker,
-            args=(stop_flag, args.percent, args.window, cpu_id, args.nice),
-            daemon=True,
-        )
-        p.start()
-        procs.append(p)
+        if supports_affinity() and args.affinity:
+            if not args.quiet:
+                print("[info] pinning workers to distinct CPUs (best effort)")
+        else:
+            # If the cpuset only exposes a single CPU, tell the user what's up.
+            if supports_affinity() and len(allowed) == 1 and not args.quiet:
+                print("[warn] OS/cgroup limits this process to 1 CPU; "
+                      f"{n_workers} workers will time-slice on CPU {allowed[0]}. "
+                      "Use --affinity after widening the cpuset if you expect parallel cores.")
+
+        for i in range(n_workers):
+            cpu_id = None
+            if supports_affinity() and args.affinity and len(allowed) > 0:
+                cpu_id = allowed[i % len(allowed)]
+            p = mp.Process(
+                target=cpu_worker,
+                args=(stop_flag, args.percent, args.window, cpu_id, args.nice),
+                daemon=True,
+            )
+            p.start()
+            procs.append(p)
 
     # Allocate memory in main process (so we don't COW-duplicate it across children)
     chunks: List[bytearray] = []
