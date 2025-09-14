@@ -2620,3 +2620,22 @@ if __name__ == "__main__":
     main()
 
 ```
+## Example queries
+### Get total summary
+```sql
+SELECT 
+    timestamp,
+    datetime(timestamp, 'unixepoch') as snapshot_time,
+    COUNT(DISTINCT uid) as active_users,
+    SUM(total_cpu_percent) as total_cpu_percent,
+    SUM(total_memory_rss_kb) as total_memory_rss_kb,
+    SUM(total_memory_vsz_kb) as total_memory_vsz_kb,
+    SUM(process_count) as total_processes,
+    ROUND(SUM(total_memory_rss_kb) / 1024.0, 1) as total_memory_rss_mb,
+    ROUND(SUM(total_memory_vsz_kb) / 1024.0, 1) as total_memory_vsz_mb
+FROM user_summaries 
+WHERE timestamp >= ? -- Replace with your time cutoff
+GROUP BY timestamp 
+ORDER BY timestamp;
+
+```
