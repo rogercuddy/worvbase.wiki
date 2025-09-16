@@ -1,4 +1,290 @@
 
+## LibParse
+```python
+import ast
+import argparse
+from pathlib import Path
+from collections import defaultdict
+
+# --- Phase 1: Library Cataloging Components ---
+
+class LibVisitor(ast.NodeVisitor):
+    """
+    An AST visitor that catalogs top-level class and function definitions.
+    """
+    def __init__(self):
+        self.classes = []
+        self.functions = []
+
+    def visit_ClassDef(self, node: ast.ClassDef):
+        """Adds the name of a found class to the list."""
+        self.classes.append(node.name)
+        # We don't want to visit the *inside* of classes, so we stop here.
+        # This prevents cataloging nested classes or methods as top-level functions.
+        # self.generic_visit(node) # This would continue the traversal.
+
+    def visit_FunctionDef(self, node: ast.FunctionDef):
+        """Adds the name of a found function to the list."""
+        self.functions.append(node.name)
+
+def _path_to_module_name(path: Path, root: Path) -> str:
+    """Converts a file path to a Python module name."""
+    relative_path = path.relative_to(root)
+    # Remove the .py suffix and replace path separators with dots
+    return str(relative_path.with_suffix('')).replace('/', '.').replace('\\', '.')
+
+def catalog_library(lib_files: list[Path], root_path: Path) -> dict:
+    """
+    Parses all library files and creates a catalog of their classes and functions.
+
+    Args:
+        lib_files: A list of Path objects for each file in the library.
+        root_path: The root path of the project being analyzed.
+
+    Returns:
+        A dictionary representing the library catalog.
+        Example: {'lib.utils': {'classes': ['Logger'], 'functions': ['format_date']}}
+    """
+    lib_catalog = {}
+    for lib_file in lib_files:
+        try:
+            with open(lib_file, 'r', encoding='utf-8') as f:
+                content = f.read()
+            tree = ast.parse(content)
+            visitor = LibVisitor()
+            visitor.visit(tree)
+
+            module_name = _path_to_module_name(lib_file, root_path)
+            if visitor.classes or visitor.functions:
+                lib_catalog[module_name] = {
+                    "classes": sorted(visitor.classes),
+                    "functions": sorted(visitor.functions)
+                }
+        except (SyntaxError, UnicodeDecodeError) as e:
+            print(f"Warning: Could not parse {lib_file}. Skipping. Error: {e}")
+    return lib_catalog
+
+# --- Phase 2: Script Usage Analysis Components ---
+
+class UsageVisitor(ast.NodeVisitor):
+    """
+    An AST visitor that finds which library symbols are used in a script.
+    """
+    def __init__(self, lib_modules: set[str]):
+        self.lib_modules = lib_modules
+        # Maps local names (aliases) to their full import path
+        self.imported_symbols = {}
+        # A set of the full paths of used symbols (e.g., 'lib.utils.Logger')
+        self.used_symbols = set()
+
+    def visit_Import(self, node: ast.Import):
+        """Handles `import lib.database` or `import lib.utils as u`."""
+        for alias in node.names:
+            if alias.name.startswith('lib.'):
+                # The local name is either the alias or the full module name
+                local_name = alias.asname or alias.name
+                self.imported_symbols[local_name] = alias.name
+        self.generic_visit(node)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom):
+        """Handles `from lib.utils import Logger, format_date`."""
+        if node.module and node.module.startswith('lib.'):
+            for alias in node.names:
+                local_name = alias.asname or alias.name
+                full_path = f"{node.module}.{alias.name}"
+                self.imported_symbols[local_name] = full_path
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call):
+        """Identifies calls to library functions or class instantiations."""
+        # This helper function recursively resolves attribute chains (e.g., db.conn.cursor)
+        def resolve_attribute_chain(attr_node):
+            if isinstance(attr_node, ast.Name):
+                return attr_node.id
+            if isinstance(attr_node, ast.Attribute):
+                base = resolve_attribute_chain(attr_node.value)
+                if base:
+                    return f"{base}.{attr_node.attr}"
+            return None
+
+        full_call_name = resolve_attribute_chain(node.func)
+        if not full_call_name:
+            self.generic_visit(node)
+            return
+
+        # Check if the base of the call matches an imported module
+        # e.g., for 'db.connect', check if 'db' is in imported_symbols
+        parts = full_call_name.split('.')
+        base_name = parts[0]
+        if base_name in self.imported_symbols:
+            # Reconstruct the full path
+            # If base_name maps to 'lib.database', and call is 'db.connect',
+            # the full path becomes 'lib.database.connect'
+            resolved_base = self.imported_symbols[base_name]
+            if len(parts) > 1:
+                # This was a call on a module, e.g., db.connect()
+                full_path = f"{resolved_base}.{'.'.join(parts[1:])}"
+            else:
+                # This was a direct call, e.g., Logger()
+                full_path = resolved_base
+            self.used_symbols.add(full_path)
+
+        self.generic_visit(node)
+
+
+def analyze_usage(script_files: list[Path], lib_catalog: dict, root_path: Path) -> dict:
+    """
+    Analyzes script files to find which library components are used.
+
+    Args:
+        script_files: A list of Path objects for each script to analyze.
+        lib_catalog: The catalog of available library components.
+        root_path: The root path of the project.
+
+    Returns:
+        A dictionary mapping script paths to a list of used library symbols.
+    """
+    usage_catalog = defaultdict(list)
+    lib_modules = set(lib_catalog.keys())
+
+    for script_file in script_files:
+        try:
+            with open(script_file, 'r', encoding='utf-8') as f:
+                content = f.read()
+            tree = ast.parse(content)
+            visitor = UsageVisitor(lib_modules)
+            visitor.visit(tree)
+
+            if visitor.used_symbols:
+                relative_path = script_file.relative_to(root_path)
+                usage_catalog[str(relative_path)] = sorted(list(visitor.used_symbols))
+        except (SyntaxError, UnicodeDecodeError) as e:
+            print(f"Warning: Could not parse {script_file}. Skipping. Error: {e}")
+
+    return dict(usage_catalog)
+
+
+# --- Phase 3: File Discovery and Reporting ---
+
+def discover_files(root_path: Path) -> tuple[list[Path], list[Path]]:
+    """
+    Finds all Python files and separates them into library and script files.
+
+    Args:
+        root_path: The path to the project's root directory.
+
+    Returns:
+        A tuple containing two lists: (lib_files, script_files).
+    """
+    all_py_files = list(root_path.rglob("*.py"))
+    lib_files = [f for f in all_py_files if 'lib' in f.parts]
+    script_files = [f for f in all_py_files if 'lib' not in f.parts]
+    return lib_files, script_files
+
+def generate_report(lib_catalog: dict, usage_catalog: dict, root_path: Path):
+    """
+    Prints the final analysis report to the console.
+
+    Args:
+        lib_catalog: The catalog of the library's contents.
+        usage_catalog: The catalog of library usage in scripts.
+        root_path: The root path of the project.
+    """
+    print("# Python Project Analysis Report")
+    print(f"\n**Project Root:** {root_path.resolve()}\n")
+    print("---")
+
+    # 1. Print Library Catalog
+    print("\n## 1. Library Catalog (`lib/`)\n")
+    if not lib_catalog:
+        print("No library modules found or parsed.")
+    else:
+        for module, contents in sorted(lib_catalog.items()):
+            print(f"### Module: `{module}`")
+            if contents['classes']:
+                print("- **Classes:**")
+                for cls in contents['classes']:
+                    print(f"  - `{cls}`")
+            if contents['functions']:
+                print("- **Functions:**")
+                for func in contents['functions']:
+                    print(f"  - `{func}`")
+            print() # Spacer
+
+    # 2. Print Script Usage
+    print("---\n\n## 2. Script Usage Analysis\n")
+    if not usage_catalog:
+        print("No usage of library components was found in any scripts.")
+    else:
+        for script, used_items in sorted(usage_catalog.items()):
+            print(f"### Script: `{script}`")
+            for item in used_items:
+                print(f"- `{item}`")
+            print() # Spacer
+
+    # 3. Calculate and Print Unused Items
+    print("---\n\n## 3. Unused Library Items\n")
+    all_defined_items = set()
+    for module, contents in lib_catalog.items():
+        for cls in contents['classes']:
+            all_defined_items.add(f"{module}.{cls}")
+        for func in contents['functions']:
+            all_defined_items.add(f"{module}.{func}")
+
+    all_used_items = set()
+    for used_list in usage_catalog.values():
+        all_used_items.update(used_list)
+
+    unused_items = sorted(list(all_defined_items - all_used_items))
+
+    if not unused_items:
+        print("All defined library items appear to be used.")
+    else:
+        print("The following items were defined in `lib/` but were not found to be used in any script:\n")
+        for item in unused_items:
+            print(f"- `{item}`")
+
+# --- Main Entrypoint ---
+
+def main():
+    """
+    The main function to orchestrate the project analysis.
+    """
+    parser = argparse.ArgumentParser(
+        description="Analyze a Python project to catalog a 'lib' directory and find its usage in other scripts."
+    )
+    parser.add_argument(
+        "project_dir",
+        type=str,
+        help="The root directory of the Python project to analyze."
+    )
+    args = parser.parse_args()
+
+    root_path = Path(args.project_dir)
+    if not root_path.is_dir():
+        print(f"Error: Directory not found at '{root_path}'")
+        return
+
+    print("Starting analysis...")
+
+    # Phase 1
+    lib_files, script_files = discover_files(root_path)
+    lib_catalog = catalog_library(lib_files, root_path)
+
+    # Phase 2
+    usage_catalog = analyze_usage(script_files, lib_catalog, root_path)
+
+    # Phase 3
+    generate_report(lib_catalog, usage_catalog, root_path)
+
+    print("\nAnalysis complete.")
+
+
+if __name__ == "__main__":
+    main()
+
+```
+
 
 ## ProcRec1
 ### ProcRec1.1
