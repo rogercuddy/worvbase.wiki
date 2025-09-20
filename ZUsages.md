@@ -1,5 +1,485 @@
 
 
+
+## CL-S4
+```python
+#!/usr/bin/env python3
+import ast
+import sys
+from pathlib import Path
+from datetime import datetime
+from collections import defaultdict
+
+class FunctionFinder(ast.NodeVisitor):
+    def __init__(self, filepath):
+        self.filepath = filepath
+        self.results = []
+    
+    def visit_Call(self, node):
+        # Direct function calls: func()
+        if isinstance(node.func, ast.Name) and node.func.id in target_functions:
+            self.results.append((self.filepath, node.lineno, node.func.id))
+        # Method calls: obj.func()
+        elif isinstance(node.func, ast.Attribute) and node.func.attr in target_functions:
+            self.results.append((self.filepath, node.lineno, node.func.attr))
+        self.generic_visit(node)
+
+def load_functions_from_file(functions_file):
+    """Load function names from a file, one per line."""
+    try:
+        with open(functions_file, 'r', encoding='utf-8') as f:
+            functions = {line.strip() for line in f if line.strip() and not line.startswith('#')}
+        return functions
+    except FileNotFoundError:
+        print(f"Error: Functions file '{functions_file}' not found.")
+        sys.exit(1)
+    except Exception as e:
+        print(f"Error reading functions file: {e}")
+        sys.exit(1)
+
+def search_file(filepath):
+    """Search for function calls in a single Python file."""
+    try:
+        with open(filepath, 'r', encoding='utf-8') as f:
+            content = f.read()
+        tree = ast.parse(content)
+        finder = FunctionFinder(filepath)
+        finder.visit(tree)
+        return finder.results
+    except SyntaxError:
+        print(f"Warning: Syntax error in {filepath}, skipping...")
+        return []
+    except Exception as e:
+        print(f"Warning: Error processing {filepath}: {e}")
+        return []
+
+def generate_html_report(results, search_path, functions_file, output_file="function_usage_report.html"):
+    """Generate a nicely formatted HTML report."""
+    
+    # Organize results by function name
+    function_usage = defaultdict(list)
+    for filepath, lineno, funcname in results:
+        function_usage[funcname].append((filepath, lineno))
+    
+    # Sort functions alphabetically
+    sorted_functions = sorted(function_usage.keys())
+    
+    # Calculate statistics
+    total_files_searched = len(list(Path(search_path).rglob('*.py')))
+    total_usages = len(results)
+    functions_found = len(function_usage)
+    functions_not_found = len(target_functions) - functions_found
+    
+    html_content = f"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Function Usage Report</title>
+    <style>
+        body {{
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }}
+        .container {{
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.1);
+        }}
+        h1 {{
+            color: #2c3e50;
+            text-align: center;
+            margin-bottom: 30px;
+            border-bottom: 3px solid #3498db;
+            padding-bottom: 10px;
+        }}
+        .summary {{
+            background-color: #ecf0f1;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }}
+        .stat-box {{
+            background-color: white;
+            padding: 15px;
+            border-radius: 5px;
+            text-align: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }}
+        .stat-number {{
+            font-size: 2em;
+            font-weight: bold;
+            color: #3498db;
+        }}
+        .stat-label {{
+            color: #7f8c8d;
+            font-size: 0.9em;
+        }}
+        .function-section {{
+            margin-bottom: 30px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            overflow: hidden;
+        }}
+        .function-header {{
+            background-color: #3498db;
+            color: white;
+            padding: 15px;
+            font-size: 1.2em;
+            font-weight: bold;
+        }}
+        .usage-count {{
+            background-color: #2980b9;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 15px;
+            font-size: 0.9em;
+            margin-left: 10px;
+        }}
+        .usage-list {{
+            padding: 0;
+            margin: 0;
+            list-style: none;
+        }}
+        .usage-item {{
+            padding: 12px 20px;
+            border-bottom: 1px solid #ecf0f1;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }}
+        .usage-item:last-child {{
+            border-bottom: none;
+        }}
+        .usage-item:hover {{
+            background-color: #f8f9fa;
+        }}
+        .file-path {{
+            font-family: 'Courier New', monospace;
+            color: #2c3e50;
+            flex-grow: 1;
+        }}
+        .line-number {{
+            background-color: #e74c3c;
+            color: white;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }}
+        .no-usage {{
+            padding: 20px;
+            text-align: center;
+            color: #7f8c8d;
+            font-style: italic;
+        }}
+        .not-found-section {{
+            background-color: #fff3cd;
+            border: 1px solid #ffeaa7;
+            border-radius: 8px;
+            padding: 20px;
+            margin-top: 30px;
+        }}
+        .not-found-header {{
+            color: #856404;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }}
+        .not-found-list {{
+            color: #856404;
+            font-family: 'Courier New', monospace;
+        }}
+        .metadata {{
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #ddd;
+            color: #7f8c8d;
+            font-size: 0.9em;
+        }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Function Usage Report</h1>
+        
+        <div class="summary">
+            <div class="stat-box">
+                <div class="stat-number">{total_usages}</div>
+                <div class="stat-label">Total Usages</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-number">{functions_found}</div>
+                <div class="stat-label">Functions Found</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-number">{total_files_searched}</div>
+                <div class="stat-label">Files Searched</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-number">{len(target_functions)}</div>
+                <div class="stat-label">Functions Searched</div>
+            </div>
+        </div>
+"""
+
+    # Add sections for each function found
+    for func_name in sorted_functions:
+        usages = function_usage[func_name]
+        usage_count = len(usages)
+        
+        html_content += f"""
+        <div class="function-section">
+            <div class="function-header">
+                {func_name}
+                <span class="usage-count">{usage_count} usage{'s' if usage_count != 1 else ''}</span>
+            </div>
+            <ul class="usage-list">
+"""
+        
+        # Sort usages by file path, then by line number
+        sorted_usages = sorted(usages, key=lambda x: (str(x[0]), x[1]))
+        
+        for filepath, lineno in sorted_usages:
+            # Make path relative to search path for cleaner display
+            try:
+                rel_path = Path(filepath).relative_to(Path(search_path))
+            except ValueError:
+                rel_path = filepath
+            
+            html_content += f"""
+                <li class="usage-item">
+                    <span class="file-path">{rel_path}</span>
+                    <span class="line-number">Line {lineno}</span>
+                </li>
+"""
+        
+        html_content += """
+            </ul>
+        </div>
+"""
+
+    # Add section for functions not found
+    functions_not_found_list = sorted(target_functions - set(function_usage.keys()))
+    if functions_not_found_list:
+        html_content += f"""
+        <div class="not-found-section">
+            <div class="not-found-header">Functions Not Found ({len(functions_not_found_list)}):</div>
+            <div class="not-found-list">
+                {', '.join(functions_not_found_list)}
+            </div>
+        </div>
+"""
+
+    # Add metadata
+    html_content += f"""
+        <div class="metadata">
+            <strong>Report Details:</strong><br>
+            Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}<br>
+            Functions file: {functions_file}<br>
+            Search path: {search_path}<br>
+            Output file: {output_file}
+        </div>
+    </div>
+</body>
+</html>
+"""
+
+    # Write the HTML file
+    try:
+        with open(output_file, 'w', encoding='utf-8') as f:
+            f.write(html_content)
+        print(f"HTML report generated: {output_file}")
+    except Exception as e:
+        print(f"Error writing HTML report: {e}")
+
+def main():
+    if len(sys.argv) != 3:
+        print("Usage: python script.py <functions_file> <search_path>")
+        print("  functions_file: Text file containing function names (one per line)")
+        print("  search_path: Directory to search for Python files")
+        sys.exit(1)
+    
+    functions_file = sys.argv[1]
+    search_path = sys.argv[2]
+    
+    # Validate inputs
+    if not Path(functions_file).exists():
+        print(f"Error: Functions file '{functions_file}' does not exist.")
+        sys.exit(1)
+    
+    if not Path(search_path).exists():
+        print(f"Error: Search path '{search_path}' does not exist.")
+        sys.exit(1)
+    
+    if not Path(search_path).is_dir():
+        print(f"Error: Search path '{search_path}' is not a directory.")
+        sys.exit(1)
+    
+    # Load target functions
+    global target_functions
+    target_functions = load_functions_from_file(functions_file)
+    
+    if not target_functions:
+        print("Error: No valid function names found in the functions file.")
+        sys.exit(1)
+    
+    print(f"Loaded {len(target_functions)} function names from {functions_file}")
+    print(f"Searching for Python files in {search_path}...")
+    
+    # Search for function usage
+    search_path_obj = Path(search_path)
+    all_results = []
+    file_count = 0
+    
+    for py_file in search_path_obj.rglob('*.py'):
+        file_count += 1
+        results = search_file(py_file)
+        all_results.extend(results)
+        if file_count % 50 == 0:  # Progress indicator
+            print(f"Processed {file_count} files...")
+    
+    print(f"Completed search of {file_count} Python files.")
+    print(f"Found {len(all_results)} total function usages.")
+    
+    # Generate HTML report
+    generate_html_report(all_results, search_path, functions_file)
+
+if __name__ == "__main__":
+    main()
+
+```
+
+## GK-4
+```python
+import ast
+import os
+import sys
+from pathlib import Path
+from collections import defaultdict
+import html  # For escaping any special characters in paths/names
+
+class FunctionCallVisitor(ast.NodeVisitor):
+    def __init__(self, filename, target_functions):
+        self.filename = filename
+        self.target_functions = target_functions
+        self.matches = []
+
+    def visit_Call(self, node):
+        func_name = None
+        if isinstance(node.func, ast.Name) and node.func.id in self.target_functions:
+            func_name = node.func.id  # Top-level function call, e.g., my_func()
+        elif isinstance(node.func, ast.Attribute) and node.func.attr in self.target_functions:
+            func_name = node.func.attr  # Method call, e.g., obj.my_func()
+        
+        if func_name:
+            self.matches.append((self.filename, node.lineno, node.col_offset + 1, func_name))
+        
+        self.generic_visit(node)
+
+def find_function_calls_in_file(filepath, target_functions):
+    try:
+        with open(filepath, 'r', encoding='utf-8') as f:
+            tree = ast.parse(f.read(), filename=str(filepath))
+    except Exception as e:
+        print(f"Error parsing {filepath}: {e}", file=sys.stderr)
+        return []
+    
+    visitor = FunctionCallVisitor(str(filepath), target_functions)
+    visitor.visit(tree)
+    return visitor.matches
+
+def search_directory(root_path, target_functions):
+    results = defaultdict(list)
+    for pyfile in Path(root_path).rglob('*.py'):
+        matches = find_function_calls_in_file(pyfile, target_functions)
+        for match in matches:
+            filepath, lineno, col, funcname = match
+            results[funcname].append((filepath, lineno, col))
+    return results
+
+def generate_html_report(results, output_file='function_usage_report.html'):
+    # Sort functions alphabetically
+    sorted_functions = sorted(results.keys())
+    
+    html_content = """
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Function Usage Report</title>
+        <style>
+            body { font-family: Arial, sans-serif; margin: 20px; }
+            h1 { text-align: center; }
+            h2 { color: #333; border-bottom: 1px solid #ccc; padding-bottom: 5px; }
+            ul { list-style-type: none; padding: 0; }
+            li { margin: 5px 0; padding: 5px; background-color: #f9f9f9; border-radius: 4px; }
+            li:hover { background-color: #e9e9e9; }
+            .no-usages { color: #888; font-style: italic; }
+        </style>
+    </head>
+    <body>
+        <h1>Function Usage Report</h1>
+    """
+    
+    for funcname in sorted_functions:
+        locations = results[funcname]
+        # Sort locations by filepath, then lineno
+        sorted_locations = sorted(locations, key=lambda x: (x[0], x[1]))
+        
+        html_content += f"<h2>{html.escape(funcname)}</h2>\n"
+        if not sorted_locations:
+            html_content += "<p class='no-usages'>No usages found.</p>\n"
+        else:
+            html_content += "<ul>\n"
+            for filepath, lineno, col in sorted_locations:
+                location_str = f"{html.escape(filepath)}:{lineno}:{col}"
+                html_content += f"<li>{location_str}</li>\n"
+            html_content += "</ul>\n"
+    
+    html_content += "</body></html>"
+    
+    with open(output_file, 'w', encoding='utf-8') as f:
+        f.write(html_content)
+    
+    print(f"HTML report generated: {output_file}")
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        print("Usage: python find_function_usages.py /path/to/functions.txt /path/to/search")
+        sys.exit(1)
+    
+    functions_file = sys.argv[1]
+    root = sys.argv[2]
+    
+    # Read function names from file (one per line, strip whitespace)
+    try:
+        with open(functions_file, 'r', encoding='utf-8') as f:
+            target_functions = set(line.strip() for line in f if line.strip())
+    except Exception as e:
+        print(f"Error reading functions file {functions_file}: {e}", file=sys.stderr)
+        sys.exit(1)
+    
+    if not target_functions:
+        print("No function names provided in the file.")
+        sys.exit(1)
+    
+    results = search_directory(root, target_functions)
+    generate_html_report(results)
+
+```
+
+
 ## GPT5 high
 ### Design
 Here’s a concrete design for a Python utility that scans a codebase and documents all cross-file dependencies and imports (excluding Python standard library). Please review and we can adjust before moving to implementation.
