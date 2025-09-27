@@ -1,3 +1,5 @@
+## All the old examples pages are curently combined here while reorganization is ongoing
+
 [Simple Tools](#simple-tools)  
 [File Permission Functions](#file-permission-functions)  
 [Fix python shebangs](#fix-python-shebangs)  

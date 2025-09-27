@@ -1,9 +1,11 @@
-[Common Commands](#common-commands)
+[Common Commands](#common-commands)  
 
 
 # Common Commands
-## find
-### Find multiple suffixes
+[find](#find)  
+[find Multiple Suffixes](#find-multiple-suffixes)  
+## * find *
+### find multiple suffixes
 #### Using Regex
 ```bash
 # Search in the current directory (.) for files (-type f)
