@@ -1,7 +1,112 @@
 
 
-## Subcommands and Argparse
-# 🐍 **Complete Tutorial: Using Subcommands with `argparse` in Python**
+## Argparse: Optional-Value Flag with Implicit Default 
+
+In Python's `argparse`, you can achieve this behavior using the `nargs='?'` parameter combined with `const` and `default` parameters. Here's how it works:
+
+## Basic Solution
+
+```python
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    '--output', 
+    nargs='?',      # Accepts 0 or 1 arguments
+    const='default_output.txt',  # Value when flag is used without argument
+    default=argparse.SUPPRESS    # Don't include in namespace if flag not used
+)
+
+args = parser.parse_args()
+
+# Check if the option was used
+if hasattr(args, 'output'):
+    print(f"Output file: {args.output}")
+else:
+    print("Output option was not used")
+```
+
+## How it works:
+
+- **`nargs='?'`**: Makes the argument optional (0 or 1 values)
+- **`const='default_output.txt'`**: This value is used when the flag is present but no value is provided (e.g., `--output`)
+- **`default=argparse.SUPPRESS`**: Prevents the argument from appearing in the namespace if the flag isn't used at all
+
+## Example usage:
+
+```bash
+# Flag not used at all
+python script.py
+# Output: "Output option was not used"
+
+# Flag used without value
+python script.py --output
+# Output: "Output file: default_output.txt"
+
+# Flag used with explicit value
+python script.py --output custom.txt
+# Output: "Output file: custom.txt"
+```
+
+## Alternative approach (if you prefer a sentinel value):
+
+```python
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    '--output',
+    nargs='?',
+    const='default_output.txt',
+    default=None  # or any sentinel value
+)
+
+args = parser.parse_args()
+
+if args.output is not None:
+    print(f"Output file: {args.output}")
+else:
+    print("Output option was not used")
+```
+
+## Complete working example:
+
+```python
+#!/usr/bin/env python3
+import argparse
+
+def main():
+    parser = argparse.ArgumentParser(description='Example with optional argument')
+    parser.add_argument(
+        '--config',
+        nargs='?',
+        const='config.ini',
+        default=argparse.SUPPRESS,
+        help='Configuration file (default: config.ini if specified without value)'
+    )
+    
+    args = parser.parse_args()
+    
+    if hasattr(args, 'config'):
+        print(f"Using config file: {args.config}")
+        # Your logic here
+    else:
+        print("No config file specified")
+
+if __name__ == '__main__':
+    main()
+```
+
+This pattern is particularly useful for flags that can optionally take a value, where you want to distinguish between:
+1. The flag not being used at all
+2. The flag being used without a value (use default)
+3. The flag being used with an explicit value
+
+The key is using `argparse.SUPPRESS` as the default, which removes the attribute from the namespace entirely when the argument isn't provided, allowing you to check for its existence with `hasattr()`.
+
+
+# Subcommands and Argparse
+## 🐍 **Complete Tutorial: Using Subcommands with `argparse` in Python**
 
 This tutorial will walk you through building a robust, scalable command-line interface (CLI) using Python’s built-in `argparse` module — focusing on **subcommands**, shared options, subcommand-specific behavior, and real-world best practices.
 
