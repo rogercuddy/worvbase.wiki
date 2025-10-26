@@ -323,6 +323,7 @@ if __name__ == "__main__":
 ```
 
 ## DB multi with async 1
+(CL-4.5)
 ### Multiprocessing + AsyncIO + OracleDB Teaching Example
 
 ```python
@@ -1085,6 +1086,7 @@ This example balances real-world utility with educational value. Adjust the comp
 
 
 ## DB multi with async 2
+(gk4)
 Below is a complete, self-contained Python code example that demonstrates the use of multiprocessing and asyncio in conjunction with the `oracledb` library (the official Oracle Database driver for Python). This code is designed as a teaching example, so I've prioritized clarity with extensive comments, docstrings, and structured code. It assumes you have the `oracledb` library installed (e.g., via `pip install oracledb`). Note that this code uses placeholders for database connection details (e.g., DSN, username, password)—replace them with your actual Oracle Database credentials.
 
 The code performs the following:
@@ -1327,3 +1329,806 @@ These notes are designed to help an instructor present and explain the code duri
    - Encourage questions: "How would you adapt this for PostgreSQL?" or "What if tables are huge?"
 
 This structure keeps the presentation engaging and under 60 minutes, with room for interactivity.
+
+## DB multi with async 3
+(gpt5h)
+Below is a fully worked Python example that combines multiprocessing and asyncio with the oracledb driver. It:
+
+- Finds all tables for a given owner that have a date/timestamp column named insert_dtm (via ALL_TAB_COLS).
+- Pushes owner.table values into a multiprocessing queue.
+- Spawns 4 processes; each process uses asyncio to run 4 concurrent queries against a per-process connection pool to fetch MAX(insert_dtm).
+- Discards results where MAX(insert_dtm) is NULL or older than 90 days; otherwise stores them in a shared dictionary.
+- Is designed as a teaching example with extensive comments.
+
+You can adapt DSN/user/password and owner as needed.
+
+```python
+"""
+Example: Multiprocessing + asyncio + oracledb
+
+What this script does:
+1) Queries ALL_TAB_COLS to discover all tables for a given OWNER that have a
+   date/timestamp column named 'insert_dtm'.
+2) Enqueues fully qualified table names OWNER.TABLE into a multiprocessing queue.
+3) Spawns N_PROCESSES worker processes. Each process:
+   - creates its own Oracle connection pool
+   - runs an asyncio event loop
+   - starts CONCURRENCY_PER_PROCESS consumer tasks (asyncio tasks)
+   - concurrently pulls owner.table items via a local async queue
+   - executes SELECT MAX(insert_dtm) for each table (using a threadpool to avoid
+     blocking the event loop while using the synchronous oracledb API)
+   - if MAX(insert_dtm) is not NULL and within 90 days, stores it in a shared dict
+4) Prints consolidated results.
+
+Notes:
+- This example uses asyncio.to_thread / run_in_executor to make synchronous
+  oracledb calls run concurrently without blocking the event loop.
+- Each process has its own connection pool; connections are not shared across processes.
+- Works with python-oracledb (thin mode) without Oracle Client; install with: pip install oracledb
+"""
+
+import asyncio
+import logging
+import multiprocessing as mp
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import List, Tuple
+
+import oracledb  # pip install oracledb
+
+
+## --------------- Configurable knobs ---------------
+
+N_PROCESSES = 4                  # Number of worker processes
+CONCURRENCY_PER_PROCESS = 4      # Number of concurrent queries per process (async tasks)
+AGE_LIMIT_DAYS = 90              # Discard results older than this many days
+
+## Set DB connection details via env vars for convenience
+## Example:
+##   export DB_USER=hr
+##   export DB_PASSWORD=hr
+##   export DB_DSN=localhost:1521/freepdb1
+DB_USER = os.getenv("DB_USER", "hr")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "hr")
+DB_DSN = os.getenv("DB_DSN", "localhost:1521/freepdb1")
+
+## Owner whose tables we want to scan
+TARGET_OWNER = os.getenv("DB_OWNER", "HR")
+
+
+## --------------- Utility / helpers ---------------
+
+@dataclass
+class DbConfig:
+    user: str
+    password: str
+    dsn: str
+
+
+def setup_logging(proc_name: str = "main") -> None:
+    """Set up basic logging format for clarity."""
+    logging.basicConfig(
+        level=logging.INFO,
+        format=f"[%(asctime)s] [{proc_name}] %(levelname)s: %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+
+def quote_ident(name: str) -> str:
+    """
+    Safely quote an Oracle identifier.
+    This version assumes names do not contain quotes. Wrap in double quotes to
+    avoid accidental reserved word clashes. It preserves case in the query.
+    """
+    if '"' in name:
+        raise ValueError("Identifier contains a double-quote which is unsafe to quote directly.")
+    return f'"{name}"'
+
+
+def discover_tables_with_insert_dtm(db: DbConfig, owner: str) -> List[Tuple[str, str]]:
+    """
+    Query ALL_TAB_COLS to find (OWNER, TABLE_NAME) that have a column named 'insert_dtm'
+    with a DATE/TIMESTAMP type. Owner match is exact (case-insensitive).
+    """
+    owner = owner.upper()
+    sql = """
+        SELECT owner, table_name
+        FROM all_tab_cols
+        WHERE owner = :owner
+          AND UPPER(column_name) = 'INSERT_DTM'
+          AND data_type IN ('DATE', 'TIMESTAMP', 'TIMESTAMP WITH TIME ZONE', 'TIMESTAMP WITH LOCAL TIME ZONE')
+        GROUP BY owner, table_name
+        ORDER BY owner, table_name
+    """
+
+    rows: List[Tuple[str, str]] = []
+    conn = oracledb.connect(user=db.user, password=db.password, dsn=db.dsn)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql, owner=owner)
+            rows = [(r[0], r[1]) for r in cur]
+    finally:
+        conn.close()
+
+    return rows
+
+
+def build_fqn(owner: str, table_name: str) -> str:
+    """
+    Build a fully qualified name "OWNER"."TABLE_NAME"
+    Quoting avoids accidental conflicts with reserved words and ensures correctness if
+    identifiers contain special characters (except double-quotes).
+    """
+    return f"{quote_ident(owner)}.{quote_ident(table_name)}"
+
+
+def get_max_insert_dtm(pool: "oracledb.Pool", table_fqn: str):
+    """
+    Synchronous database function: return max insert_dtm from a specific table.
+    Executed in a threadpool via asyncio.to_thread/run_in_executor.
+    Returns datetime or None.
+    """
+    sql = f"SELECT MAX(insert_dtm) FROM {table_fqn}"
+    conn = pool.acquire()  # acquisition is thread-safe
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            row = cur.fetchone()
+            return row[0] if row else None
+    finally:
+        pool.release(conn)
+
+
+## --------------- Worker process entry ---------------
+
+def feeder_thread(mp_queue: "mp.Queue[str | None]", local_async_queue: "asyncio.Queue[str | None]",
+                  loop: asyncio.AbstractEventLoop, per_process_concurrency: int):
+    """
+    Runs in a background thread inside each worker process.
+    - Pulls items from the cross-process mp_queue (blocking)
+    - Pushes them into a per-process asyncio.Queue so that asyncio tasks can await items
+    - When a sentinel (None) is seen, puts (None) into the local queue 'per_process_concurrency' times
+      so each consumer task exits cleanly, then returns.
+    """
+    while True:
+        item = mp_queue.get()  # blocking, cross-process
+        if item is None:
+            # Propagate termination to all consumer tasks in this process
+            for _ in range(per_process_concurrency):
+                asyncio.run_coroutine_threadsafe(local_async_queue.put(None), loop)
+            break
+        else:
+            asyncio.run_coroutine_threadsafe(local_async_queue.put(item), loop)
+
+
+async def consumer_task(
+    worker_id: int,
+    local_q: "asyncio.Queue[str | None]",
+    results: "dict",
+    pool: "oracledb.Pool",
+    age_limit_days: int,
+    executor: ThreadPoolExecutor,
+):
+    """
+    A single asyncio consumer task:
+    - Pulls table FQNs from the local async queue
+    - Executes SELECT MAX(insert_dtm) in a thread to avoid blocking the event loop
+    - Applies the filter: keep only rows where max insert_dtm is not None and within age limit
+    - Stores acceptable results into the shared Manager dict
+    """
+    threshold = datetime.now() - timedelta(days=age_limit_days)
+
+    while True:
+        table_fqn = await local_q.get()
+        if table_fqn is None:
+            break  # sentinel: no more work
+
+        try:
+            # Run blocking DB call in a thread
+            max_dtm = await asyncio.get_running_loop().run_in_executor(
+                executor, get_max_insert_dtm, pool, table_fqn
+            )
+
+            # Filter by age threshold
+            if max_dtm is not None and max_dtm >= threshold:
+                results[table_fqn] = max_dtm
+                logging.info(f"[worker-{worker_id}] kept: {table_fqn} -> {max_dtm}")
+            else:
+                logging.info(f"[worker-{worker_id}] discarded: {table_fqn} -> {max_dtm}")
+
+        except Exception as ex:
+            logging.warning(f"[worker-{worker_id}] error querying {table_fqn}: {ex}")
+
+
+def worker_process(
+    proc_index: int,
+    mp_queue: "mp.Queue[str | None]",
+    results: "dict",
+    db: DbConfig,
+    per_process_concurrency: int,
+    age_limit_days: int,
+):
+    """
+    Entrypoint for each forked/spawned worker process.
+    - Configures logging
+    - Creates an oracledb pool (per-process)
+    - Spins up an asyncio loop with:
+      - one background 'feeder' thread bridging mp.Queue -> asyncio.Queue
+      - N consumer tasks that perform DB work concurrently
+    """
+    setup_logging(proc_name=f"proc-{proc_index}")
+
+    # Build a per-process connection pool sized for our concurrency
+    pool = oracledb.create_pool(
+        user=db.user,
+        password=db.password,
+        dsn=db.dsn,
+        min=1,
+        max=per_process_concurrency,
+        increment=1,
+    )
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        local_q: asyncio.Queue[str | None] = asyncio.Queue()
+
+        # Background feeder thread pulls from cross-process queue and pushes into local async queue
+        feeder = threading.Thread(
+            target=feeder_thread,
+            args=(mp_queue, local_q, loop, per_process_concurrency),
+            daemon=True,
+        )
+        feeder.start()
+
+        # Use a small thread pool for the blocking DB calls to bound concurrency
+        with ThreadPoolExecutor(max_workers=per_process_concurrency) as executor:
+            tasks = [
+                asyncio.create_task(
+                    consumer_task(
+                        worker_id=(proc_index * 100 + i),
+                        local_q=local_q,
+                        results=results,
+                        pool=pool,
+                        age_limit_days=age_limit_days,
+                        executor=executor,
+                    )
+                )
+                for i in range(per_process_concurrency)
+            ]
+
+            await asyncio.gather(*tasks)
+
+        feeder.join(timeout=5)
+
+    try:
+        asyncio.run(run())
+    finally:
+        try:
+            pool.close()
+        except Exception:
+            pass
+
+
+## --------------- Main script ---------------
+
+def main():
+    setup_logging("main")
+
+    db = DbConfig(user=DB_USER, password=DB_PASSWORD, dsn=DB_DSN)
+    owner = TARGET_OWNER.upper()
+
+    logging.info(f"Discovering tables for owner {owner} that have an 'insert_dtm' column...")
+    rows = discover_tables_with_insert_dtm(db, owner)
+
+    if not rows:
+        logging.info("No matching tables found. Exiting.")
+        return
+
+    tables = [build_fqn(owner=r[0], table_name=r[1]) for r in rows]
+    logging.info(f"Discovered {len(tables)} tables.")
+
+    # Shared structures across processes
+    manager = mp.Manager()
+    results = manager.dict()  # table_fqn -> datetime
+    job_queue: mp.Queue[str | None] = mp.Queue()
+
+    # Enqueue work
+    for fqn in tables:
+        job_queue.put(fqn)
+
+    # Add sentinel None for each process so each worker knows when to exit
+    for _ in range(N_PROCESSES):
+        job_queue.put(None)
+
+    # Spawn worker processes
+    logging.info(f"Starting {N_PROCESSES} worker processes...")
+    procs = []
+    for i in range(N_PROCESSES):
+        p = mp.Process(
+            target=worker_process,
+            args=(i, job_queue, results, db, CONCURRENCY_PER_PROCESS, AGE_LIMIT_DAYS),
+        )
+        p.start()
+        procs.append(p)
+
+    # Wait for workers to finish
+    for p in procs:
+        p.join()
+
+    # Gather and print results
+    logging.info("All workers finished.")
+    final = dict(results)  # convert proxy to plain dict
+
+    logging.info("Tables with recent insert_dtm (within 90 days):")
+    for fqn, dtm in sorted(final.items()):
+        print(f"{fqn}: {dtm}")
+
+    logging.info(f"Kept {len(final)} tables out of {len(tables)} discovered.")
+
+
+if __name__ == "__main__":
+    # For cross-platform safety with multiprocessing + oracledb
+    mp.set_start_method("spawn", force=True)
+    main()
+```
+
+### Instructor notes
+
+- How it’s split up
+  - Discovery phase (main process): One straightforward connection queries ALL_TAB_COLS for candidate tables. This is intentionally single-threaded for clarity.
+  - Work distribution: The main process fills a multiprocessing.Queue with "OWNER"."TABLE" strings. It also pushes one sentinel (None) per worker process.
+  - Workers (processes): Each process creates its own oracledb connection pool sized to its concurrency level. It runs an asyncio event loop and creates multiple consumer tasks.
+  - Async + threads: The script uses asyncio to schedule multiple consumer tasks in each process. Each task uses a small thread pool (ThreadPoolExecutor) to run synchronous oracledb calls concurrently without blocking the event loop.
+  - Result sharing: Workers write acceptable results to a shared Manager().dict. The main process reads it at the end.
+
+- Why multiprocessing and asyncio together?
+  - Multiprocessing gives process-level isolation. Database connections and pools are often not safe to share across processes via fork. Creating pools per-process avoids state sharing issues and GIL limitations are irrelevant because DB I/O releases the GIL only partly and isolation is desirable.
+  - Asyncio gives per-process scheduling of many I/O-bound operations. We still call a synchronous DB driver from threads via asyncio’s run_in_executor/to_thread so tasks don’t block the event loop.
+
+- Why a per-process feeder thread?
+  - mp.Queue.get() is blocking and not awaitable. We bridge it into an asyncio.Queue by running a tiny “feeder” thread that pulls from the multiprocessing queue and pushes into the local asyncio queue in a thread-safe way (using asyncio.run_coroutine_threadsafe).
+  - Once the feeder sees the sentinel (None), it posts None into the local queue once per consumer task, ensuring each task shuts down cleanly without race conditions.
+
+- Sentinel pattern details
+  - The main process enqueues exactly N_PROCESSES sentinel values.
+  - Each worker process will encounter exactly one sentinel eventually (no matter how many consumer tasks it runs internally). When seen, it posts CONCURRENCY_PER_PROCESS local sentinels for its own consumers and stops reading from the mp.Queue.
+  - This guarantees graceful shutdown even with multiple consumers per process.
+
+- Connection pool sizing
+  - Per-process pool max equals per-process concurrency. That bounds the maximum concurrent DB sessions per process to the number of consumer tasks (which is easy to reason about).
+  - You can oversubscribe tasks relative to pool size to let tasks queue on connections; for teaching clarity we keep them equal.
+
+- Safety of dynamic SQL
+  - We embed table names directly into the SQL because Oracle doesn’t allow binding identifiers. To reduce risk, table names come from the data dictionary and we double-quote them to avoid accidental reserved word conflicts. The quote_ident helper also rejects identifiers containing double quotes.
+  - If you allow user-supplied identifiers, sanitize rigorously.
+
+- Date handling
+  - Oracle DATE and TIMESTAMP map to Python datetime.datetime. We compare to a Python threshold datetime (now - 90 days). Time zone considerations are ignored for simplicity; if insert_dtm is a TIMESTAMP WITH TIME ZONE, comparisons will still work with Python datetimes. In production, be explicit about time zones.
+
+- oracledb async alternatives
+  - python-oracledb has evolving async capabilities. This example sticks to the widely used synchronous API and uses threads to integrate with asyncio. If you adopt oracledb’s native async APIs in the future, you can remove the run_in_executor/to_thread usage and call the async methods directly.
+
+- Performance tuning tips
+  - Increase CONCURRENCY_PER_PROCESS if your DB can handle more parallel queries and your network latency is high.
+  - Increase N_PROCESSES sparingly; each process creates its own pool and sessions.
+  - Consider using a single process with higher asyncio concurrency if you don’t need process isolation.
+  - Set appropriate session parameters (e.g., arraysize, prefetchrows) for larger queries; this demo uses a single-row aggregate, so defaults are fine.
+
+- Error handling and robustness
+  - Errors while querying a table are logged and the table is skipped. You might add retries for transient errors or permission issues.
+  - If a process crashes, the main process will still block on join; add timeouts or a watchdog for production.
+
+- Platform considerations
+  - mp.set_start_method("spawn") ensures safe startup on macOS/Windows and avoids forking issues with open sockets/handles.
+  - Always guard process entry with if __name__ == "__main__": when using multiprocessing on Windows.
+
+- How to demo in class
+  - Step 1: Show discovery SQL and print the list of tables found for a well-known schema (e.g., HR).
+  - Step 2: Illustrate the queue with a handful of fake items.
+  - Step 3: Start one worker process with concurrency=1; show sequential behavior and logs.
+  - Step 4: Increase concurrency to 4 within one process; show interleaved logs from consumer tasks.
+  - Step 5: Increase N_PROCESSES to 4; point out per-process log prefixes and independent pools.
+  - Step 6: Temporarily make AGE_LIMIT_DAYS very large to keep all results, then revert to 90 and show filtering effect.
+
+- What students should notice
+  - The interplay of mp.Queue (process-safe) and asyncio.Queue (task-safe) via a feeder.
+  - Why blocking I/O needs to run in threads when using asyncio with a sync driver.
+  - How small, bounded thread pools within each process give predictable concurrency.
+  - How shared Manager dicts can be updated safely from multiple processes.
+
+## DB multi with async 4
+(deep3.2-withthink)
+```python
+"""
+Example: Parallel Database Query Processing with multiprocessing and asyncio
+
+This example demonstrates how to combine multiprocessing and asyncio
+to efficiently query multiple database tables in parallel.
+"""
+
+import asyncio
+import multiprocessing as mp
+from multiprocessing import Queue, Manager
+from datetime import datetime, timedelta
+import oracledb
+from typing import Dict, Optional, List, Tuple
+import logging
+
+## Configure logging for better visibility
+logging.basicConfig(level=logging.INFO, format='%(processName)s - %(message)s')
+logger = logging.getLogger(__name__)
+
+class DatabaseConfig:
+    """Database configuration container"""
+    def __init__(self, username: str, password: str, dsn: str):
+        self.username = username
+        self.password = password
+        self.dsn = dsn
+
+class TableProcessor:
+    """
+    Main controller class that coordinates multiprocessing and async operations
+    """
+    
+    def __init__(self, db_config: DatabaseConfig, target_owner: str):
+        self.db_config = db_config
+        self.target_owner = target_owner
+        self.table_queue = Queue()
+        self.result_dict = Manager().dict()
+        self.processes = []
+        
+    def discover_tables_with_date_column(self) -> None:
+        """
+        Query all_tab_cols to find tables belonging to target_owner 
+        that have a column named 'insert_dtm'
+        """
+        try:
+            # Synchronous connection for initial discovery
+            with oracledb.connect(
+                user=self.db_config.username,
+                password=self.db_config.password,
+                dsn=self.db_config.dsn
+            ) as conn:
+                with conn.cursor() as cursor:
+                    query = """
+                    SELECT owner, table_name 
+                    FROM all_tab_cols 
+                    WHERE owner = :owner 
+                    AND column_name = 'INSERT_DTM'
+                    """
+                    cursor.execute(query, owner=self.target_owner.upper())
+                    
+                    tables_found = 0
+                    for owner, table_name in cursor:
+                        qualified_name = f"{owner}.{table_name}"
+                        self.table_queue.put(qualified_name)
+                        tables_found += 1
+                        logger.info(f"Discovered table: {qualified_name}")
+                    
+                    logger.info(f"Total tables found: {tables_found}")
+                    
+        except oracledb.Error as e:
+            logger.error(f"Error discovering tables: {e}")
+            raise
+        
+        # Add sentinel values to signal processes to stop
+        for _ in range(4):  # One for each process
+            self.table_queue.put(None)
+    
+    def start_processing(self, num_processes: int = 4) -> None:
+        """Start the multiprocessing workers"""
+        logger.info(f"Starting {num_processes} worker processes")
+        
+        for i in range(num_processes):
+            process = mp.Process(
+                target=worker_process,
+                args=(self.table_queue, self.result_dict, self.db_config),
+                name=f"Worker-{i+1}"
+            )
+            self.processes.append(process)
+            process.start()
+    
+    def wait_for_completion(self) -> None:
+        """Wait for all worker processes to complete"""
+        for process in self.processes:
+            process.join()
+        logger.info("All worker processes completed")
+    
+    def get_results(self) -> Dict[str, datetime]:
+        """Retrieve the final results from shared dictionary"""
+        return dict(self.result_dict)
+
+
+async def process_single_table(pool: oracledb.AsyncConnectionPool, table_name: str) -> Optional[Tuple[str, datetime]]:
+    """
+    Async function to process a single table and return max insert_dtm
+    
+    Args:
+        pool: Async connection pool
+        table_name: Fully qualified table name to query
+        
+    Returns:
+        Tuple of (table_name, max_date) or None if filtered out
+    """
+    try:
+        async with pool.acquire() as connection:
+            async with connection.cursor() as cursor:
+                # Query for the maximum insert_dtm value
+                query = f"SELECT MAX(insert_dtm) FROM {table_name}"
+                await cursor.execute(query)
+                result = await cursor.fetchone()
+                
+                max_date = result[0] if result else None
+                
+                # Filter criteria: discard None or dates older than 90 days
+                if max_date is None:
+                    logger.debug(f"Table {table_name}: No dates found")
+                    return None
+                
+                ninety_days_ago = datetime.now() - timedelta(days=90)
+                if max_date < ninety_days_ago:
+                    logger.debug(f"Table {table_name}: Max date {max_date} is older than 90 days")
+                    return None
+                
+                logger.info(f"Table {table_name}: Valid max date {max_date}")
+                return (table_name, max_date)
+                
+    except oracledb.Error as e:
+        logger.error(f"Error processing table {table_name}: {e}")
+        return None
+
+
+async def process_table_batch(pool: oracledb.AsyncConnectionPool, tables: List[str]) -> List[Optional[Tuple[str, datetime]]]:
+    """
+    Process multiple tables concurrently using asyncio
+    
+    Args:
+        pool: Async connection pool
+        tables: List of table names to process
+        
+    Returns:
+        List of results (some may be None)
+    """
+    # Create tasks for all tables in the batch
+    tasks = [process_single_table(pool, table) for table in tables]
+    
+    # Wait for all tasks to complete concurrently
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # Handle any exceptions that occurred
+    valid_results = []
+    for result in results:
+        if isinstance(result, Exception):
+            logger.error(f"Task failed with exception: {result}")
+        elif result is not None:
+            valid_results.append(result)
+    
+    return valid_results
+
+
+def worker_process(table_queue: Queue, result_dict: Dict, db_config: DatabaseConfig) -> None:
+    """
+    Worker process function - runs async event loop and processes tables from queue
+    
+    Args:
+        table_queue: Multiprocessing queue containing table names
+        result_dict: Shared dictionary for storing results
+        db_config: Database connection configuration
+    """
+    
+    async def async_worker() -> None:
+        """Async worker that runs within the process"""
+        # Create async connection pool for this process
+        pool = await oracledb.create_pool_async(
+            user=db_config.username,
+            password=db_config.password,
+            dsn=db_config.dsn,
+            min=2,
+            max=4  # Limit connections per process
+        )
+        
+        try:
+            while True:
+                # Collect up to 4 tables to process concurrently
+                batch_tables = []
+                for _ in range(4):
+                    if not table_queue.empty():
+                        table_name = table_queue.get()
+                        if table_name is None:  # Sentinel value
+                            break
+                        batch_tables.append(table_name)
+                
+                if not batch_tables:
+                    break
+                
+                # Process the batch of tables concurrently
+                logger.info(f"{mp.current_process().name} processing batch: {batch_tables}")
+                batch_results = await process_table_batch(pool, batch_tables)
+                
+                # Store valid results in shared dictionary
+                for result in batch_results:
+                    if result:
+                        table_name, max_date = result
+                        result_dict[table_name] = max_date
+                        
+        finally:
+            await pool.close()
+    
+    # Run the async worker in this process
+    asyncio.run(async_worker())
+    logger.info(f"{mp.current_process().name} finished processing")
+
+
+def main():
+    """Main execution function"""
+    # Configuration - replace with your actual database credentials
+    db_config = DatabaseConfig(
+        username="your_username",
+        password="your_password", 
+        dsn="your_dsn"
+    )
+    
+    target_owner = "YOUR_SCHEMA"  # Replace with target schema owner
+    
+    # Create processor instance
+    processor = TableProcessor(db_config, target_owner)
+    
+    try:
+        # Step 1: Discover tables with insert_dtm column
+        logger.info("Step 1: Discovering tables with insert_dtm column")
+        processor.discover_tables_with_date_column()
+        
+        # Step 2: Start worker processes
+        logger.info("Step 2: Starting worker processes")
+        processor.start_processing(num_processes=4)
+        
+        # Step 3: Wait for completion
+        logger.info("Step 3: Waiting for worker completion")
+        processor.wait_for_completion()
+        
+        # Step 4: Display results
+        logger.info("Step 4: Processing complete. Results:")
+        results = processor.get_results()
+        
+        if results:
+            for table_name, max_date in results.items():
+                print(f"Table: {table_name}, Max insert_dtm: {max_date}")
+        else:
+            print("No tables met the criteria")
+            
+    except Exception as e:
+        logger.error(f"Main process error: {e}")
+
+
+if __name__ == "__main__":
+    # Required for multiprocessing on Windows and proper process spawning
+    mp.freeze_support()
+    main()
+```
+
+---
+
+### Instructor Notes
+
+#### Overview
+This example demonstrates a sophisticated pattern combining **multiprocessing** for CPU-level parallelism and **asyncio** for I/O-level concurrency to efficiently process multiple database queries.
+
+#### Key Concepts Breakdown
+
+##### 1. Architecture Pattern
+- **Multiprocessing**: Spawns multiple Python processes to utilize multiple CPU cores
+- **Asyncio within processes**: Each process runs an async event loop to handle multiple concurrent database queries
+- **Producer-Consumer**: Main process produces work (table names), worker processes consume and process
+
+##### 2. Component Explanation
+
+**DatabaseConfig Class**
+- Encapsulates connection parameters
+- Promotes clean configuration management
+
+**TableProcessor Class** - Main Coordinator
+- Manages the overall workflow
+- Handles table discovery and result aggregation
+- Coordinates between synchronous and asynchronous parts
+
+**Worker Process Function**
+- Each process runs its own async event loop
+- Creates dedicated connection pool for the process
+- Processes tables in batches of 4 (configurable)
+
+**Async Functions**
+- `process_single_table()`: Handles individual table queries
+- `process_table_batch()`: Manages concurrent execution of multiple table queries
+
+##### 3. Important Implementation Details
+
+**Connection Management**
+- Each process creates its own connection pool
+- Async connections are acquired from the pool per query
+- Proper resource cleanup with context managers
+
+**Queue Management**
+- Main process populates queue with table names
+- Worker processes consume until encountering `None` sentinel values
+- Thread-safe communication between processes
+
+**Error Handling**
+- Comprehensive exception handling at multiple levels
+- Results are filtered for exceptions
+- Graceful degradation when individual queries fail
+
+##### 4. Performance Considerations
+
+**Why Multiprocessing + Asyncio?**
+- **Multiprocessing**: Bypasses Python GIL for true parallelism
+- **Asyncio**: Efficient I/O concurrency within each process
+- **Combined**: Maximizes both CPU and I/O utilization
+
+**Connection Pool Sizing**
+- Each process has its own pool (min=2, max=4)
+- Prevents connection exhaustion while maintaining concurrency
+- Adjust based on database capacity
+
+##### 5. Teaching Points
+
+**Synchronous vs Asynchronous**
+- Compare with purely synchronous approach
+- Discuss I/O-bound vs CPU-bound tasks
+- Explain event loop concept
+
+**Process Isolation**
+- Each process has separate memory space
+- Shared data requires special handling (Manager.dict)
+- No shared database connections between processes
+
+**Real-world Applications**
+- Database maintenance tasks
+- Data quality checks
+- Parallel ETL processing
+- Monitoring and alerting systems
+
+##### 6. Potential Enhancements for Discussion
+
+**Error Recovery**
+- Retry mechanisms for failed queries
+- Circuit breaker pattern for database issues
+
+**Monitoring**
+- Progress tracking
+- Performance metrics collection
+- Resource utilization monitoring
+
+**Configuration**
+- Environment-based configuration
+- Database connection string best practices
+- Pool size optimization
+
+##### 7. Common Pitfalls to Highlight
+
+**Database Connection Issues**
+- Connection leaks in async code
+- Pool exhaustion
+- Proper cleanup in exception scenarios
+
+**Multiprocessing Challenges**
+- Pickling limitations
+- Shared state management complexity
+- Process startup overhead
+
+**Async/Await Misuse**
+- Blocking calls in async functions
+- Proper task management
+- Exception propagation in gather()
+
+#### Demonstration Suggestions
+
+1. **Step-by-step Execution**: Run with logging enabled to show process creation and table processing
+2. **Performance Comparison**: Compare with single-process/single-query baseline
+3. **Error Simulation**: Introduce database errors to show graceful handling
+4. **Resource Monitoring**: Show CPU and memory usage during execution
+
+This example provides a solid foundation for understanding advanced Python concurrency patterns in database operations.
+
