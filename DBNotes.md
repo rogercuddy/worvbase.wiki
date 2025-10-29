@@ -1,7 +1,11 @@
 [Threaded Example](#threaded-example)  
 [Multiprocessing Example](#multiprocessing-example)  
 [DB Multi with async 1](#db-multi-with-async-1)  
-[DB Multi with async 2](#db-multi-with-async-2)  
+[Part 2](#part-2)  
+[Part 3](#part-3)  
+[Part 4](#part-4)  
+[Part 5](#part-5)  
+
 
 ## Threaded example
 ```python
@@ -1085,42 +1089,62 @@ A: In production, you'd want more robust error handling, logging, and potentiall
 This example balances real-world utility with educational value. Adjust the complexity based on your students' experience level!
 
 
-## DB multi with async 2
-(gk4)
-Below is a complete, self-contained Python code example that demonstrates the use of multiprocessing and asyncio in conjunction with the `oracledb` library (the official Oracle Database driver for Python). This code is designed as a teaching example, so I've prioritized clarity with extensive comments, docstrings, and structured code. It assumes you have the `oracledb` library installed (e.g., via `pip install oracledb`). Note that this code uses placeholders for database connection details (e.g., DSN, username, password)—replace them with your actual Oracle Database credentials.
-
-The code performs the following:
-- Connects to an Oracle Database and queries the `ALL_TAB_COLS` system view to find all tables owned by a specified owner that contain a column named `INSERT_DTM` of type DATE.
-- Stores qualified table names (in "owner.table_name" format) in a multiprocessing queue.
-- Spawns 4 worker processes.
-- Each worker process uses asyncio to concurrently query up to 4 tables at a time (pulling from the queue), fetching the maximum `INSERT_DTM` value from each.
-- For each table, if the max `INSERT_DTM` is None or more than 90 days in the past, the result is discarded. Otherwise, it's stored in a shared dictionary (accessible from the main process).
-- The main process waits for all workers to finish and prints the results.
-
-This example highlights:
-- Multiprocessing for parallelism across CPU cores.
-- Asyncio for concurrency within each process (e.g., non-blocking I/O for database queries).
-- Safe sharing of data between processes using `multiprocessing.Manager` and `Queue`.
+## Part 2
+Below is the modified code with configurable batch size for data pulling and pushing. The default is set to 5000 rows, and can be configured via command-line argument or by changing the constant.
 
 ```python
 import multiprocessing
 import asyncio
 import oracledb
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import List, Optional, Tuple, Dict
+import logging
+import argparse
 
-# Database connection placeholders (replace with your actual details)
-DB_DSN = "your_dsn_here"  # e.g., "localhost/orclpdb"
-DB_USERNAME = "your_username"
-DB_PASSWORD = "your_password"
-TARGET_OWNER = "your_target_owner"  # e.g., "HR" - the schema owner to filter tables for
+## Configure logging for better visibility during execution
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(processName)s - %(levelname)s - %(message)s'
+)
+
+## ============================================================================
+## DATABASE CONNECTION CREDENTIALS
+## ============================================================================
+## First database (source) - where we query for tables and pull data FROM
+DB1_DSN = "source_dsn_here"  # e.g., "localhost/orclpdb1"
+DB1_USERNAME = "source_username"
+DB1_PASSWORD = "source_password"
+TARGET_OWNER = "your_target_owner"  # e.g., "HR"
+
+## Second database (target) - where we push data TO
+DB2_DSN = "target_dsn_here"  # e.g., "remote_host/orclpdb2"
+DB2_USERNAME = "target_username"
+DB2_PASSWORD = "target_password"
+
+## ============================================================================
+## CONFIGURATION CONSTANTS
+## ============================================================================
+## Number of concurrent async operations per worker process
+ASYNC_BATCH_SIZE = 4
+
+## Default batch size for fetching from source and inserting to target
+## This controls memory usage and commit frequency
+DEFAULT_DATA_BATCH_SIZE = 5000
+
+## Number of worker processes to spawn
+NUM_WORKERS = 4
+
+## ============================================================================
+## STEP 1: INITIAL TABLE DISCOVERY (FIRST DATABASE)
+## ============================================================================
 
 def get_tables_with_insert_dtm(conn: oracledb.Connection, owner: str) -> List[str]:
     """
-    Query ALL_TAB_COLS to find all tables owned by the given owner that have a DATE column named 'INSERT_DTM'.
+    Query ALL_TAB_COLS in the first database to find all tables owned by the 
+    given owner that have a DATE column named 'INSERT_DTM'.
     
     Args:
-        conn: Synchronous Oracle DB connection.
+        conn: Synchronous Oracle DB connection to the first database.
         owner: The schema owner to filter for.
     
     Returns:
@@ -1138,7 +1162,12 @@ def get_tables_with_insert_dtm(conn: oracledb.Connection, owner: str) -> List[st
     cursor.execute(query, owner=owner.upper())
     tables = [row[0] for row in cursor.fetchall()]
     cursor.close()
+    logging.info(f"Found {len(tables)} tables with INSERT_DTM in first database")
     return tables
+
+## ============================================================================
+## STEP 2: ASYNC FUNCTIONS FOR QUERYING MAX INSERT_DTM
+## ============================================================================
 
 async def fetch_max_insert_dtm(async_conn: oracledb.AsyncConnection, table: str) -> Optional[datetime]:
     """
@@ -1157,82 +1186,451 @@ async def fetch_max_insert_dtm(async_conn: oracledb.AsyncConnection, table: str)
             result = await cursor.fetchone()
             return result[0] if result and result[0] else None
         except oracledb.Error as e:
-            print(f"Error querying {table}: {e}")
+            logging.error(f"Error querying max INSERT_DTM from {table}: {e}")
             return None
 
-async def process_tables_batch(async_conn: oracledb.AsyncConnection, tables: List[str], shared_dict: dict, cutoff_date: datetime):
+async def check_table_exists(async_conn: oracledb.AsyncConnection, owner: str, table_name: str) -> bool:
     """
-    Process a batch of tables asynchronously using asyncio.gather.
+    Check if a table exists in the database and has an INSERT_DTM column.
     
     Args:
         async_conn: Asynchronous Oracle DB connection.
-        tables: List of up to 4 qualified table names.
-        shared_dict: Shared dictionary to store results.
-        cutoff_date: Date 90 days ago for filtering.
-    """
-    # Create a list of coroutines for concurrent execution
-    tasks = [fetch_max_insert_dtm(async_conn, table) for table in tables]
-    results = await asyncio.gather(*tasks, return_exceptions=True)
+        owner: Schema owner.
+        table_name: Table name (without owner prefix).
     
-    for table, max_dtm in zip(tables, results):
-        if isinstance(max_dtm, Exception):
-            print(f"Exception processing {table}: {max_dtm}")
-            continue
-        if max_dtm is None or max_dtm < cutoff_date:
-            # Discard if None or older than 90 days
-            continue
-        # Store in shared dict (thread/process-safe via Manager)
-        shared_dict[table] = max_dtm
-
-def worker(queue: multiprocessing.Queue, shared_dict: dict):
+    Returns:
+        True if table exists with INSERT_DTM column, False otherwise.
     """
-    Worker function for each process. Uses asyncio to process tables in batches of 4 concurrently.
+    async with async_conn.cursor() as cursor:
+        try:
+            query = """
+            SELECT COUNT(*)
+            FROM ALL_TAB_COLS
+            WHERE OWNER = :owner
+              AND TABLE_NAME = :table_name
+              AND COLUMN_NAME = 'INSERT_DTM'
+              AND DATA_TYPE = 'DATE'
+            """
+            await cursor.execute(query, owner=owner.upper(), table_name=table_name.upper())
+            result = await cursor.fetchone()
+            return result[0] > 0 if result else False
+        except oracledb.Error as e:
+            logging.error(f"Error checking table existence {owner}.{table_name}: {e}")
+            return False
+
+## ============================================================================
+## STEP 3: GET TABLE COLUMN METADATA
+## ============================================================================
+
+async def get_table_columns(async_conn: oracledb.AsyncConnection, owner: str, table_name: str) -> List[str]:
+    """
+    Get the list of column names for a table in proper order.
+    
+    Args:
+        async_conn: Asynchronous Oracle DB connection.
+        owner: Schema owner.
+        table_name: Table name.
+    
+    Returns:
+        List of column names in order.
+    """
+    async with async_conn.cursor() as cursor:
+        try:
+            query = """
+            SELECT COLUMN_NAME
+            FROM ALL_TAB_COLS
+            WHERE OWNER = :owner
+              AND TABLE_NAME = :table_name
+            ORDER BY COLUMN_ID
+            """
+            await cursor.execute(query, owner=owner.upper(), table_name=table_name.upper())
+            result = await cursor.fetchall()
+            return [row[0] for row in result] if result else []
+        except oracledb.Error as e:
+            logging.error(f"Error getting columns for {owner}.{table_name}: {e}")
+            return []
+
+## ============================================================================
+## STEP 4: DATA SYNCHRONIZATION LOGIC WITH BATCHING
+## ============================================================================
+
+async def sync_table_data(
+    source_conn: oracledb.AsyncConnection,
+    target_conn: oracledb.AsyncConnection,
+    table: str,
+    source_max_dtm: datetime,
+    target_max_dtm: Optional[datetime],
+    batch_size: int
+) -> int:
+    """
+    Synchronize data from source to target database for a specific table using batching.
+    Fetches and inserts data in configurable batch sizes to manage memory and commit frequency.
+    
+    Args:
+        source_conn: Async connection to source (first) database.
+        target_conn: Async connection to target (second) database.
+        table: Qualified table name (e.g., "OWNER.TABLE_NAME").
+        source_max_dtm: Maximum INSERT_DTM from source database.
+        target_max_dtm: Maximum INSERT_DTM from target database (or None).
+        batch_size: Number of rows to fetch and insert per batch.
+    
+    Returns:
+        Total number of rows copied.
+    """
+    owner, table_name = table.split('.')
+    
+    # Get column list from source (assumes same schema in both databases)
+    columns = await get_table_columns(source_conn, owner, table_name)
+    if not columns:
+        logging.warning(f"No columns found for {table}, skipping sync")
+        return 0
+    
+    # Prepare column lists for SQL
+    column_list = ', '.join(columns)
+    param_placeholders = ', '.join([f':{i+1}' for i in range(len(columns))])
+    
+    # Determine the cutoff date for fetching from source
+    # If target has no data, use 90 days ago; otherwise use target's max
+    if target_max_dtm is None:
+        cutoff_date = datetime.now() - timedelta(days=90)
+    else:
+        cutoff_date = target_max_dtm
+    
+    total_rows_inserted = 0
+    
+    try:
+        # ====================================================================
+        # FETCH AND INSERT IN BATCHES
+        # ====================================================================
+        # Open cursor on source database for fetching
+        source_cursor = await source_conn.cursor()
+        
+        # Configure cursor array size for efficient fetching
+        source_cursor.arraysize = batch_size
+        
+        fetch_query = f"""
+        SELECT {column_list}
+        FROM {table}
+        WHERE INSERT_DTM > :cutoff_date
+        ORDER BY INSERT_DTM
+        """
+        
+        await source_cursor.execute(fetch_query, cutoff_date=cutoff_date)
+        
+        # Prepare insert statement for target
+        insert_query = f"""
+        INSERT INTO {table} ({column_list})
+        VALUES ({param_placeholders})
+        """
+        
+        # Open cursor on target database for inserting
+        target_cursor = await target_conn.cursor()
+        
+        # Process data in batches
+        batch_number = 0
+        while True:
+            # Fetch a batch of rows from source
+            rows_batch = await source_cursor.fetchmany(batch_size)
+            
+            # If no more rows, we're done
+            if not rows_batch:
+                break
+            
+            batch_number += 1
+            rows_in_batch = len(rows_batch)
+            
+            logging.debug(f"{table}: Processing batch {batch_number} with {rows_in_batch} rows")
+            
+            # Insert the batch into target database
+            await target_cursor.executemany(insert_query, rows_batch)
+            
+            # Commit after each batch (for large tables, this provides checkpointing)
+            await target_conn.commit()
+            
+            total_rows_inserted += rows_in_batch
+            
+            # Log progress for large syncs
+            if batch_number % 10 == 0:  # Every 10 batches
+                logging.info(f"{table}: Synced {total_rows_inserted} rows so far...")
+        
+        # Close cursors
+        await source_cursor.close()
+        await target_cursor.close()
+        
+        if total_rows_inserted > 0:
+            logging.info(f"{table}: Successfully copied {total_rows_inserted} rows from source to target")
+        else:
+            logging.info(f"{table}: No new records to sync")
+        
+        return total_rows_inserted
+        
+    except oracledb.Error as e:
+        logging.error(f"Error syncing data for {table}: {e}")
+        # Rollback on error to maintain data integrity
+        try:
+            await target_conn.rollback()
+            logging.info(f"{table}: Rolled back transaction due to error")
+        except Exception as rollback_error:
+            logging.error(f"{table}: Error during rollback: {rollback_error}")
+        return 0
+    except Exception as e:
+        logging.error(f"Unexpected error syncing {table}: {e}")
+        try:
+            await target_conn.rollback()
+        except:
+            pass
+        return 0
+
+## ============================================================================
+## STEP 5: PROCESS SINGLE TABLE (COMPARE AND SYNC IF NEEDED)
+## ============================================================================
+
+async def process_single_table(
+    source_conn: oracledb.AsyncConnection,
+    target_conn: oracledb.AsyncConnection,
+    table: str,
+    cutoff_date: datetime,
+    batch_size: int,
+    shared_dict: dict
+):
+    """
+    Process a single table: check both databases, compare dates, and sync if needed.
+    
+    Args:
+        source_conn: Async connection to source database.
+        target_conn: Async connection to target database.
+        table: Qualified table name.
+        cutoff_date: Date 90 days ago for initial filtering.
+        batch_size: Number of rows to process per batch.
+        shared_dict: Shared dictionary to store sync results.
+    """
+    owner, table_name = table.split('.')
+    
+    # Check if table exists in target database
+    target_exists = await check_table_exists(target_conn, owner, table_name)
+    if not target_exists:
+        logging.info(f"{table}: Does not exist in target database, skipping")
+        return
+    
+    # Get max INSERT_DTM from both databases concurrently
+    source_max_task = fetch_max_insert_dtm(source_conn, table)
+    target_max_task = fetch_max_insert_dtm(target_conn, table)
+    source_max_dtm, target_max_dtm = await asyncio.gather(source_max_task, target_max_task)
+    
+    # Filter based on source max date (must be within 90 days and not None)
+    if source_max_dtm is None or source_max_dtm < cutoff_date:
+        logging.info(f"{table}: Source max date is None or too old, skipping")
+        return
+    
+    # Compare dates and decide if sync is needed
+    if target_max_dtm is None:
+        logging.info(f"{table}: Target table is empty, will sync data")
+        needs_sync = True
+    elif target_max_dtm < source_max_dtm:
+        logging.info(f"{table}: Target is behind (target: {target_max_dtm}, source: {source_max_dtm}), will sync")
+        needs_sync = True
+    else:
+        logging.info(f"{table}: Target is up-to-date (target: {target_max_dtm}, source: {source_max_dtm})")
+        needs_sync = False
+    
+    # Perform sync if needed
+    if needs_sync:
+        rows_synced = await sync_table_data(
+            source_conn, 
+            target_conn, 
+            table, 
+            source_max_dtm, 
+            target_max_dtm,
+            batch_size
+        )
+        shared_dict[table] = {
+            'source_max': source_max_dtm,
+            'target_max_before': target_max_dtm,
+            'rows_synced': rows_synced
+        }
+
+## ============================================================================
+## STEP 6: WORKER PROCESS WITH ASYNCIO BATCHING
+## ============================================================================
+
+async def process_tables_batch(
+    source_conn: oracledb.AsyncConnection,
+    target_conn: oracledb.AsyncConnection,
+    tables: List[str],
+    cutoff_date: datetime,
+    batch_size: int,
+    shared_dict: dict
+):
+    """
+    Process a batch of tables concurrently using asyncio.gather.
+    
+    Args:
+        source_conn: Async connection to source database.
+        target_conn: Async connection to target database.
+        tables: List of up to ASYNC_BATCH_SIZE qualified table names.
+        cutoff_date: Date 90 days ago for filtering.
+        batch_size: Number of rows to process per batch in data sync.
+        shared_dict: Shared dictionary to store results.
+    """
+    tasks = [
+        process_single_table(source_conn, target_conn, table, cutoff_date, batch_size, shared_dict)
+        for table in tables
+    ]
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+def worker(queue: multiprocessing.Queue, shared_dict: dict, batch_size: int):
+    """
+    Worker function for each process. Connects to both databases and uses asyncio 
+    to process tables in batches concurrently.
     
     Args:
         queue: Multiprocessing queue containing table names.
-        shared_dict: Shared dictionary for storing qualified results.
+        shared_dict: Shared dictionary for storing sync results.
+        batch_size: Number of rows to fetch/insert per batch.
     """
-    # Each worker creates its own async connection
-    async_conn = oracledb.connect_async(
-        user=DB_USERNAME,
-        password=DB_PASSWORD,
-        dsn=DB_DSN
-    )
+    logging.info(f"Worker starting with batch size {batch_size}")
+    
+    # Create event loop for this process
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    
+    # Create async connections to both databases
+    try:
+        source_conn = loop.run_until_complete(
+            oracledb.connect_async(
+                user=DB1_USERNAME,
+                password=DB1_PASSWORD,
+                dsn=DB1_DSN
+            )
+        )
+        target_conn = loop.run_until_complete(
+            oracledb.connect_async(
+                user=DB2_USERNAME,
+                password=DB2_PASSWORD,
+                dsn=DB2_DSN
+            )
+        )
+    except oracledb.Error as e:
+        logging.error(f"Worker failed to connect to databases: {e}")
+        loop.close()
+        return
     
     # Calculate cutoff date (90 days ago)
     cutoff_date = datetime.now() - timedelta(days=90)
     
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    
+    # Process tables from queue in batches
     while not queue.empty():
-        # Gather up to 4 tables for concurrent processing
+        # Gather up to ASYNC_BATCH_SIZE tables for concurrent processing
         batch = []
-        for _ in range(4):
+        for _ in range(ASYNC_BATCH_SIZE):
             try:
                 table = queue.get_nowait()
                 batch.append(table)
-            except multiprocessing.queues.Empty:
+            except:  # Queue is empty
                 break
         
         if batch:
+            logging.info(f"Processing batch of {len(batch)} tables")
             # Run the async batch processing
-            loop.run_until_complete(process_tables_batch(async_conn, batch, shared_dict, cutoff_date))
+            loop.run_until_complete(
+                process_tables_batch(source_conn, target_conn, batch, cutoff_date, batch_size, shared_dict)
+            )
     
-    # Close the async connection
-    loop.run_until_complete(async_conn.close())
+    # Clean up connections
+    loop.run_until_complete(source_conn.close())
+    loop.run_until_complete(target_conn.close())
     loop.close()
+    logging.info("Worker finished")
+
+## ============================================================================
+## STEP 7: COMMAND-LINE ARGUMENT PARSING
+## ============================================================================
+
+def parse_arguments():
+    """
+    Parse command-line arguments for configuration.
+    
+    Returns:
+        Namespace object with parsed arguments.
+    """
+    parser = argparse.ArgumentParser(
+        description='Synchronize Oracle database tables based on INSERT_DTM column',
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
+    
+    parser.add_argument(
+        '--batch-size',
+        type=int,
+        default=DEFAULT_DATA_BATCH_SIZE,
+        help='Number of rows to fetch and insert per batch'
+    )
+    
+    parser.add_argument(
+        '--workers',
+        type=int,
+        default=NUM_WORKERS,
+        help='Number of worker processes to spawn'
+    )
+    
+    parser.add_argument(
+        '--async-batch',
+        type=int,
+        default=ASYNC_BATCH_SIZE,
+        help='Number of concurrent table operations per worker'
+    )
+    
+    parser.add_argument(
+        '--verbose',
+        action='store_true',
+        help='Enable verbose (DEBUG level) logging'
+    )
+    
+    return parser.parse_args()
+
+## ============================================================================
+## STEP 8: MAIN FUNCTION
+## ============================================================================
 
 def main():
     """
-    Main function: Set up queue, shared dict, query tables, spawn workers, and collect results.
+    Main function: 
+    1. Parse command-line arguments
+    2. Query first database for tables with INSERT_DTM
+    3. Set up multiprocessing infrastructure
+    4. Spawn workers to compare and sync data between databases
+    5. Collect and display results
     """
-    # Step 1: Synchronous connection for initial query
-    with oracledb.connect(user=DB_USERNAME, password=DB_PASSWORD, dsn=DB_DSN) as conn:
-        tables = get_tables_with_insert_dtm(conn, TARGET_OWNER)
-        print(f"Found {len(tables)} tables with INSERT_DTM column.")
+    # Parse command-line arguments
+    args = parse_arguments()
+    
+    # Set logging level based on verbose flag
+    if args.verbose:
+        logging.getLogger().setLevel(logging.DEBUG)
+    
+    logging.info("=" * 80)
+    logging.info("STARTING DATABASE SYNCHRONIZATION")
+    logging.info("=" * 80)
+    logging.info(f"Configuration:")
+    logging.info(f"  - Batch size: {args.batch_size} rows")
+    logging.info(f"  - Worker processes: {args.workers}")
+    logging.info(f"  - Async batch size: {args.async_batch} tables per worker")
+    logging.info("=" * 80)
+    
+    # Step 1: Connect to first database and get list of tables
+    logging.info("Connecting to source database to discover tables...")
+    try:
+        with oracledb.connect(user=DB1_USERNAME, password=DB1_PASSWORD, dsn=DB1_DSN) as conn:
+            tables = get_tables_with_insert_dtm(conn, TARGET_OWNER)
+    except oracledb.Error as e:
+        logging.error(f"Failed to connect to source database: {e}")
+        return
+    
+    if not tables:
+        logging.warning("No tables found matching criteria. Exiting.")
+        return
     
     # Step 2: Set up multiprocessing components
+    logging.info("Setting up multiprocessing infrastructure...")
     manager = multiprocessing.Manager()
     shared_dict = manager.dict()  # Shared dictionary for results
     queue = multiprocessing.Queue()
@@ -1241,894 +1639,4193 @@ def main():
     for table in tables:
         queue.put(table)
     
-    # Step 3: Spawn 4 worker processes
+    # Step 3: Spawn worker processes
+    logging.info(f"Spawning {args.workers} worker processes...")
     processes = []
-    for _ in range(4):
-        p = multiprocessing.Process(target=worker, args=(queue, shared_dict))
+    for _ in range(args.workers):
+        p = multiprocessing.Process(target=worker, args=(queue, shared_dict, args.batch_size))
         p.start()
         processes.append(p)
     
     # Step 4: Wait for all processes to finish
+    logging.info("Waiting for workers to complete...")
     for p in processes:
         p.join()
     
-    # Step 5: Print results from shared dict
-    print("\nTables with max INSERT_DTM within the last 90 days:")
-    for table, max_dtm in shared_dict.items():
-        print(f"{table}: {max_dtm}")
+    # Step 5: Display results
+    logging.info("=" * 80)
+    logging.info("SYNCHRONIZATION COMPLETE - RESULTS")
+    logging.info("=" * 80)
+    
+    total_rows_synced = 0
+    if shared_dict:
+        for table, result in sorted(shared_dict.items()):
+            logging.info(f"\nTable: {table}")
+            logging.info(f"  Source max INSERT_DTM: {result['source_max']}")
+            logging.info(f"  Target max INSERT_DTM (before): {result['target_max_before']}")
+            logging.info(f"  Rows synchronized: {result['rows_synced']}")
+            total_rows_synced += result['rows_synced']
+        
+        logging.info("")
+        logging.info("=" * 80)
+        logging.info(f"SUMMARY: {len(shared_dict)} tables synced, {total_rows_synced} total rows copied")
+    else:
+        logging.info("No tables required synchronization.")
+    
+    logging.info("=" * 80)
+    logging.info("PROCESS COMPLETE")
+    logging.info("=" * 80)
 
 if __name__ == "__main__":
-    main()
-```
-
-### Instructor Notes
-
-These notes are designed to help an instructor present and explain the code during a lesson or workshop. They include key teaching points, potential discussion topics, common pitfalls, and extension ideas. Structure your presentation around the code's flow: setup, multiprocessing, asyncio integration, and results handling.
-
-#### 1. **Introduction and Prerequisites (5-10 minutes)**
-   - **Objective**: Explain the purpose of the code as a real-world example of combining multiprocessing (for CPU-bound parallelism) with asyncio (for I/O-bound concurrency) in database operations.
-   - **Key Concepts to Cover**:
-     - **Multiprocessing**: Python's `multiprocessing` module allows spawning OS-level processes to bypass the Global Interpreter Lock (GIL), ideal for parallel tasks.
-     - **Asyncio**: Python's asynchronous I/O framework for handling concurrent operations (e.g., database queries) without blocking.
-     - **oracledb**: Oracle's official Python driver; supports both synchronous and asynchronous modes. Emphasize that async mode is crucial for non-blocking queries.
-     - **Why Combine Them?**: Multiprocessing handles multiple workers; asyncio allows each worker to juggle multiple queries efficiently (e.g., waiting on DB responses).
-   - **Prerequisites for Students**:
-     - Basic Python knowledge (functions, loops, imports).
-     - Familiarity with databases (SQL queries).
-     - Install `oracledb` and have access to an Oracle DB (use a free Oracle Autonomous Database for demos).
-     - Warn: This code assumes Oracle DB access; test connections first.
-   - **Discussion**: Ask students why parallelism (multiprocessing) and concurrency (asyncio) are useful for DB tasks. (Answer: DB queries are I/O-bound; multiple processes scale across cores.)
-
-#### 2. **Code Walkthrough: Main Components (15-20 minutes)**
-   - **Step 1: Initial Query (get_tables_with_insert_dtm)**:
-     - Highlight the synchronous connection (`oracledb.connect`) for simplicity in the main process.
-     - Explain the SQL query: Uses `ALL_TAB_COLS` (a system view) to metadata-scan tables. Discuss why metadata queries are efficient for filtering.
-     - Teaching Point: Stress data types (e.g., `DATA_TYPE = 'DATE'`) to avoid mismatches.
-   - **Step 2: Setting Up Multiprocessing (Queue and Manager)**:
-     - `multiprocessing.Queue`: FIFO structure for task distribution; thread/process-safe.
-     - `multiprocessing.Manager().dict()`: Creates a shared dictionary managed by a server process; safe for concurrent writes.
-     - Pitfall: Explain why we can't use a regular dict (race conditions in multiprocessing).
-   - **Step 3: Worker Function and Asyncio Integration**:
-     - Each worker creates its own `oracledb.connect_async`—connections aren't shareable across processes.
-     - `asyncio.new_event_loop()`: Needed because each process has its own event loop.
-     - Batching: Pulls up to 4 tables, creates coroutines, and uses `asyncio.gather` for concurrent execution.
-     - `fetch_max_insert_dtm`: Async function; uses `async with` for cursor management.
-     - Filtering: Compares dates using `datetime` and `timedelta`; discard logic prevents storing irrelevant data.
-     - Teaching Point: Demo how `gather` handles exceptions (`return_exceptions=True`) to avoid crashing the batch.
-   - **Step 4: Main Function Flow**:
-     - Spawns processes with `Process(target=worker, args=...)`.
-     - Joins processes to ensure completion.
-     - Prints from shared dict—show how data flows back to main.
-   - **Error Handling**: Note basic try-except in async queries; discuss adding more robust logging.
-
-#### 3. **Running and Demonstrating the Code (10-15 minutes)**
-   - **Demo Setup**: Run the code with a sample DB. Pre-populate tables with `INSERT_DTM` columns and varying dates to show filtering.
-   - **Expected Output**: List of tables and their max dates (only those within 90 days).
-   - **Performance Discussion**: Time the code with/without asyncio (e.g., sequential queries in workers) to show speedup. Explain: Asyncio shines when queries have latency (e.g., remote DB).
-   - **Common Pitfalls and Debugging**:
-     - Connection errors: Invalid DSN/credentials—check with a simple sync query first.
-     - Queue empty checks: Use `get_nowait()` to avoid blocking.
-     - Date handling: Timezones can bite; use `datetime.now(tz=... )` if needed.
-     - GIL Note: Asyncio doesn't bypass GIL, but combined with multiprocessing, it does for parallelism.
-     - Windows vs. Unix: Multiprocessing behaves differently; test on target OS.
-
-#### 4. **Advanced Topics and Extensions (10 minutes)**
-   - **Scalability**: Discuss tuning (e.g., more processes based on CPU cores via `multiprocessing.cpu_count()`).
-   - **Error Resilience**: Add retries in async functions using `asyncio.wait_for`.
-   - **Alternatives**: Compare with `concurrent.futures` or threading (but explain why multiprocessing + asyncio fits DB workloads).
-   - **Exercises for Students**:
-     - Modify to handle non-DATE columns (e.g., TIMESTAMP).
-     - Add logging to track per-process progress.
-     - Extend to write results to a file instead of printing.
-     - Challenge: Make the batch size configurable.
-   - **Ethical/Practical Notes**: Remind that querying system views like `ALL_TAB_COLS` requires privileges; in production, use connection pools (oracledb supports async pools).
-
-#### 5. **Wrap-Up and Q&A (5 minutes)**
-   - **Key Takeaways**: This code teaches hybrid parallelism/concurrency, safe data sharing, and async DB interactions.
-   - **Resources**: Link to oracledb docs (https://python-oracledb.readthedocs.io/), asyncio tutorial, and multiprocessing guide.
-   - Encourage questions: "How would you adapt this for PostgreSQL?" or "What if tables are huge?"
-
-This structure keeps the presentation engaging and under 60 minutes, with room for interactivity.
-
-## DB multi with async 3
-(gpt5h)
-Below is a fully worked Python example that combines multiprocessing and asyncio with the oracledb driver. It:
-
-- Finds all tables for a given owner that have a date/timestamp column named insert_dtm (via ALL_TAB_COLS).
-- Pushes owner.table values into a multiprocessing queue.
-- Spawns 4 processes; each process uses asyncio to run 4 concurrent queries against a per-process connection pool to fetch MAX(insert_dtm).
-- Discards results where MAX(insert_dtm) is NULL or older than 90 days; otherwise stores them in a shared dictionary.
-- Is designed as a teaching example with extensive comments.
-
-You can adapt DSN/user/password and owner as needed.
-
-```python
-"""
-Example: Multiprocessing + asyncio + oracledb
-
-What this script does:
-1) Queries ALL_TAB_COLS to discover all tables for a given OWNER that have a
-   date/timestamp column named 'insert_dtm'.
-2) Enqueues fully qualified table names OWNER.TABLE into a multiprocessing queue.
-3) Spawns N_PROCESSES worker processes. Each process:
-   - creates its own Oracle connection pool
-   - runs an asyncio event loop
-   - starts CONCURRENCY_PER_PROCESS consumer tasks (asyncio tasks)
-   - concurrently pulls owner.table items via a local async queue
-   - executes SELECT MAX(insert_dtm) for each table (using a threadpool to avoid
-     blocking the event loop while using the synchronous oracledb API)
-   - if MAX(insert_dtm) is not NULL and within 90 days, stores it in a shared dict
-4) Prints consolidated results.
-
-Notes:
-- This example uses asyncio.to_thread / run_in_executor to make synchronous
-  oracledb calls run concurrently without blocking the event loop.
-- Each process has its own connection pool; connections are not shared across processes.
-- Works with python-oracledb (thin mode) without Oracle Client; install with: pip install oracledb
-"""
-
-import asyncio
-import logging
-import multiprocessing as mp
-import os
-import threading
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import List, Tuple
-
-import oracledb  # pip install oracledb
-
-
-## --------------- Configurable knobs ---------------
-
-N_PROCESSES = 4                  # Number of worker processes
-CONCURRENCY_PER_PROCESS = 4      # Number of concurrent queries per process (async tasks)
-AGE_LIMIT_DAYS = 90              # Discard results older than this many days
-
-## Set DB connection details via env vars for convenience
-## Example:
-##   export DB_USER=hr
-##   export DB_PASSWORD=hr
-##   export DB_DSN=localhost:1521/freepdb1
-DB_USER = os.getenv("DB_USER", "hr")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "hr")
-DB_DSN = os.getenv("DB_DSN", "localhost:1521/freepdb1")
-
-## Owner whose tables we want to scan
-TARGET_OWNER = os.getenv("DB_OWNER", "HR")
-
-
-## --------------- Utility / helpers ---------------
-
-@dataclass
-class DbConfig:
-    user: str
-    password: str
-    dsn: str
-
-
-def setup_logging(proc_name: str = "main") -> None:
-    """Set up basic logging format for clarity."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format=f"[%(asctime)s] [{proc_name}] %(levelname)s: %(message)s",
-        datefmt="%H:%M:%S",
-    )
-
-
-def quote_ident(name: str) -> str:
-    """
-    Safely quote an Oracle identifier.
-    This version assumes names do not contain quotes. Wrap in double quotes to
-    avoid accidental reserved word clashes. It preserves case in the query.
-    """
-    if '"' in name:
-        raise ValueError("Identifier contains a double-quote which is unsafe to quote directly.")
-    return f'"{name}"'
-
-
-def discover_tables_with_insert_dtm(db: DbConfig, owner: str) -> List[Tuple[str, str]]:
-    """
-    Query ALL_TAB_COLS to find (OWNER, TABLE_NAME) that have a column named 'insert_dtm'
-    with a DATE/TIMESTAMP type. Owner match is exact (case-insensitive).
-    """
-    owner = owner.upper()
-    sql = """
-        SELECT owner, table_name
-        FROM all_tab_cols
-        WHERE owner = :owner
-          AND UPPER(column_name) = 'INSERT_DTM'
-          AND data_type IN ('DATE', 'TIMESTAMP', 'TIMESTAMP WITH TIME ZONE', 'TIMESTAMP WITH LOCAL TIME ZONE')
-        GROUP BY owner, table_name
-        ORDER BY owner, table_name
-    """
-
-    rows: List[Tuple[str, str]] = []
-    conn = oracledb.connect(user=db.user, password=db.password, dsn=db.dsn)
-    try:
-        with conn.cursor() as cur:
-            cur.execute(sql, owner=owner)
-            rows = [(r[0], r[1]) for r in cur]
-    finally:
-        conn.close()
-
-    return rows
-
-
-def build_fqn(owner: str, table_name: str) -> str:
-    """
-    Build a fully qualified name "OWNER"."TABLE_NAME"
-    Quoting avoids accidental conflicts with reserved words and ensures correctness if
-    identifiers contain special characters (except double-quotes).
-    """
-    return f"{quote_ident(owner)}.{quote_ident(table_name)}"
-
-
-def get_max_insert_dtm(pool: "oracledb.Pool", table_fqn: str):
-    """
-    Synchronous database function: return max insert_dtm from a specific table.
-    Executed in a threadpool via asyncio.to_thread/run_in_executor.
-    Returns datetime or None.
-    """
-    sql = f"SELECT MAX(insert_dtm) FROM {table_fqn}"
-    conn = pool.acquire()  # acquisition is thread-safe
-    try:
-        with conn.cursor() as cur:
-            cur.execute(sql)
-            row = cur.fetchone()
-            return row[0] if row else None
-    finally:
-        pool.release(conn)
-
-
-## --------------- Worker process entry ---------------
-
-def feeder_thread(mp_queue: "mp.Queue[str | None]", local_async_queue: "asyncio.Queue[str | None]",
-                  loop: asyncio.AbstractEventLoop, per_process_concurrency: int):
-    """
-    Runs in a background thread inside each worker process.
-    - Pulls items from the cross-process mp_queue (blocking)
-    - Pushes them into a per-process asyncio.Queue so that asyncio tasks can await items
-    - When a sentinel (None) is seen, puts (None) into the local queue 'per_process_concurrency' times
-      so each consumer task exits cleanly, then returns.
-    """
-    while True:
-        item = mp_queue.get()  # blocking, cross-process
-        if item is None:
-            # Propagate termination to all consumer tasks in this process
-            for _ in range(per_process_concurrency):
-                asyncio.run_coroutine_threadsafe(local_async_queue.put(None), loop)
-            break
-        else:
-            asyncio.run_coroutine_threadsafe(local_async_queue.put(item), loop)
-
-
-async def consumer_task(
-    worker_id: int,
-    local_q: "asyncio.Queue[str | None]",
-    results: "dict",
-    pool: "oracledb.Pool",
-    age_limit_days: int,
-    executor: ThreadPoolExecutor,
-):
-    """
-    A single asyncio consumer task:
-    - Pulls table FQNs from the local async queue
-    - Executes SELECT MAX(insert_dtm) in a thread to avoid blocking the event loop
-    - Applies the filter: keep only rows where max insert_dtm is not None and within age limit
-    - Stores acceptable results into the shared Manager dict
-    """
-    threshold = datetime.now() - timedelta(days=age_limit_days)
-
-    while True:
-        table_fqn = await local_q.get()
-        if table_fqn is None:
-            break  # sentinel: no more work
-
-        try:
-            # Run blocking DB call in a thread
-            max_dtm = await asyncio.get_running_loop().run_in_executor(
-                executor, get_max_insert_dtm, pool, table_fqn
-            )
-
-            # Filter by age threshold
-            if max_dtm is not None and max_dtm >= threshold:
-                results[table_fqn] = max_dtm
-                logging.info(f"[worker-{worker_id}] kept: {table_fqn} -> {max_dtm}")
-            else:
-                logging.info(f"[worker-{worker_id}] discarded: {table_fqn} -> {max_dtm}")
-
-        except Exception as ex:
-            logging.warning(f"[worker-{worker_id}] error querying {table_fqn}: {ex}")
-
-
-def worker_process(
-    proc_index: int,
-    mp_queue: "mp.Queue[str | None]",
-    results: "dict",
-    db: DbConfig,
-    per_process_concurrency: int,
-    age_limit_days: int,
-):
-    """
-    Entrypoint for each forked/spawned worker process.
-    - Configures logging
-    - Creates an oracledb pool (per-process)
-    - Spins up an asyncio loop with:
-      - one background 'feeder' thread bridging mp.Queue -> asyncio.Queue
-      - N consumer tasks that perform DB work concurrently
-    """
-    setup_logging(proc_name=f"proc-{proc_index}")
-
-    # Build a per-process connection pool sized for our concurrency
-    pool = oracledb.create_pool(
-        user=db.user,
-        password=db.password,
-        dsn=db.dsn,
-        min=1,
-        max=per_process_concurrency,
-        increment=1,
-    )
-
-    async def run():
-        loop = asyncio.get_running_loop()
-        local_q: asyncio.Queue[str | None] = asyncio.Queue()
-
-        # Background feeder thread pulls from cross-process queue and pushes into local async queue
-        feeder = threading.Thread(
-            target=feeder_thread,
-            args=(mp_queue, local_q, loop, per_process_concurrency),
-            daemon=True,
-        )
-        feeder.start()
-
-        # Use a small thread pool for the blocking DB calls to bound concurrency
-        with ThreadPoolExecutor(max_workers=per_process_concurrency) as executor:
-            tasks = [
-                asyncio.create_task(
-                    consumer_task(
-                        worker_id=(proc_index * 100 + i),
-                        local_q=local_q,
-                        results=results,
-                        pool=pool,
-                        age_limit_days=age_limit_days,
-                        executor=executor,
-                    )
-                )
-                for i in range(per_process_concurrency)
-            ]
-
-            await asyncio.gather(*tasks)
-
-        feeder.join(timeout=5)
-
-    try:
-        asyncio.run(run())
-    finally:
-        try:
-            pool.close()
-        except Exception:
-            pass
-
-
-## --------------- Main script ---------------
-
-def main():
-    setup_logging("main")
-
-    db = DbConfig(user=DB_USER, password=DB_PASSWORD, dsn=DB_DSN)
-    owner = TARGET_OWNER.upper()
-
-    logging.info(f"Discovering tables for owner {owner} that have an 'insert_dtm' column...")
-    rows = discover_tables_with_insert_dtm(db, owner)
-
-    if not rows:
-        logging.info("No matching tables found. Exiting.")
-        return
-
-    tables = [build_fqn(owner=r[0], table_name=r[1]) for r in rows]
-    logging.info(f"Discovered {len(tables)} tables.")
-
-    # Shared structures across processes
-    manager = mp.Manager()
-    results = manager.dict()  # table_fqn -> datetime
-    job_queue: mp.Queue[str | None] = mp.Queue()
-
-    # Enqueue work
-    for fqn in tables:
-        job_queue.put(fqn)
-
-    # Add sentinel None for each process so each worker knows when to exit
-    for _ in range(N_PROCESSES):
-        job_queue.put(None)
-
-    # Spawn worker processes
-    logging.info(f"Starting {N_PROCESSES} worker processes...")
-    procs = []
-    for i in range(N_PROCESSES):
-        p = mp.Process(
-            target=worker_process,
-            args=(i, job_queue, results, db, CONCURRENCY_PER_PROCESS, AGE_LIMIT_DAYS),
-        )
-        p.start()
-        procs.append(p)
-
-    # Wait for workers to finish
-    for p in procs:
-        p.join()
-
-    # Gather and print results
-    logging.info("All workers finished.")
-    final = dict(results)  # convert proxy to plain dict
-
-    logging.info("Tables with recent insert_dtm (within 90 days):")
-    for fqn, dtm in sorted(final.items()):
-        print(f"{fqn}: {dtm}")
-
-    logging.info(f"Kept {len(final)} tables out of {len(tables)} discovered.")
-
-
-if __name__ == "__main__":
-    # For cross-platform safety with multiprocessing + oracledb
-    mp.set_start_method("spawn", force=True)
-    main()
-```
-
-### Instructor notes
-
-- How it’s split up
-  - Discovery phase (main process): One straightforward connection queries ALL_TAB_COLS for candidate tables. This is intentionally single-threaded for clarity.
-  - Work distribution: The main process fills a multiprocessing.Queue with "OWNER"."TABLE" strings. It also pushes one sentinel (None) per worker process.
-  - Workers (processes): Each process creates its own oracledb connection pool sized to its concurrency level. It runs an asyncio event loop and creates multiple consumer tasks.
-  - Async + threads: The script uses asyncio to schedule multiple consumer tasks in each process. Each task uses a small thread pool (ThreadPoolExecutor) to run synchronous oracledb calls concurrently without blocking the event loop.
-  - Result sharing: Workers write acceptable results to a shared Manager().dict. The main process reads it at the end.
-
-- Why multiprocessing and asyncio together?
-  - Multiprocessing gives process-level isolation. Database connections and pools are often not safe to share across processes via fork. Creating pools per-process avoids state sharing issues and GIL limitations are irrelevant because DB I/O releases the GIL only partly and isolation is desirable.
-  - Asyncio gives per-process scheduling of many I/O-bound operations. We still call a synchronous DB driver from threads via asyncio’s run_in_executor/to_thread so tasks don’t block the event loop.
-
-- Why a per-process feeder thread?
-  - mp.Queue.get() is blocking and not awaitable. We bridge it into an asyncio.Queue by running a tiny “feeder” thread that pulls from the multiprocessing queue and pushes into the local asyncio queue in a thread-safe way (using asyncio.run_coroutine_threadsafe).
-  - Once the feeder sees the sentinel (None), it posts None into the local queue once per consumer task, ensuring each task shuts down cleanly without race conditions.
-
-- Sentinel pattern details
-  - The main process enqueues exactly N_PROCESSES sentinel values.
-  - Each worker process will encounter exactly one sentinel eventually (no matter how many consumer tasks it runs internally). When seen, it posts CONCURRENCY_PER_PROCESS local sentinels for its own consumers and stops reading from the mp.Queue.
-  - This guarantees graceful shutdown even with multiple consumers per process.
-
-- Connection pool sizing
-  - Per-process pool max equals per-process concurrency. That bounds the maximum concurrent DB sessions per process to the number of consumer tasks (which is easy to reason about).
-  - You can oversubscribe tasks relative to pool size to let tasks queue on connections; for teaching clarity we keep them equal.
-
-- Safety of dynamic SQL
-  - We embed table names directly into the SQL because Oracle doesn’t allow binding identifiers. To reduce risk, table names come from the data dictionary and we double-quote them to avoid accidental reserved word conflicts. The quote_ident helper also rejects identifiers containing double quotes.
-  - If you allow user-supplied identifiers, sanitize rigorously.
-
-- Date handling
-  - Oracle DATE and TIMESTAMP map to Python datetime.datetime. We compare to a Python threshold datetime (now - 90 days). Time zone considerations are ignored for simplicity; if insert_dtm is a TIMESTAMP WITH TIME ZONE, comparisons will still work with Python datetimes. In production, be explicit about time zones.
-
-- oracledb async alternatives
-  - python-oracledb has evolving async capabilities. This example sticks to the widely used synchronous API and uses threads to integrate with asyncio. If you adopt oracledb’s native async APIs in the future, you can remove the run_in_executor/to_thread usage and call the async methods directly.
-
-- Performance tuning tips
-  - Increase CONCURRENCY_PER_PROCESS if your DB can handle more parallel queries and your network latency is high.
-  - Increase N_PROCESSES sparingly; each process creates its own pool and sessions.
-  - Consider using a single process with higher asyncio concurrency if you don’t need process isolation.
-  - Set appropriate session parameters (e.g., arraysize, prefetchrows) for larger queries; this demo uses a single-row aggregate, so defaults are fine.
-
-- Error handling and robustness
-  - Errors while querying a table are logged and the table is skipped. You might add retries for transient errors or permission issues.
-  - If a process crashes, the main process will still block on join; add timeouts or a watchdog for production.
-
-- Platform considerations
-  - mp.set_start_method("spawn") ensures safe startup on macOS/Windows and avoids forking issues with open sockets/handles.
-  - Always guard process entry with if __name__ == "__main__": when using multiprocessing on Windows.
-
-- How to demo in class
-  - Step 1: Show discovery SQL and print the list of tables found for a well-known schema (e.g., HR).
-  - Step 2: Illustrate the queue with a handful of fake items.
-  - Step 3: Start one worker process with concurrency=1; show sequential behavior and logs.
-  - Step 4: Increase concurrency to 4 within one process; show interleaved logs from consumer tasks.
-  - Step 5: Increase N_PROCESSES to 4; point out per-process log prefixes and independent pools.
-  - Step 6: Temporarily make AGE_LIMIT_DAYS very large to keep all results, then revert to 90 and show filtering effect.
-
-- What students should notice
-  - The interplay of mp.Queue (process-safe) and asyncio.Queue (task-safe) via a feeder.
-  - Why blocking I/O needs to run in threads when using asyncio with a sync driver.
-  - How small, bounded thread pools within each process give predictable concurrency.
-  - How shared Manager dicts can be updated safely from multiple processes.
-
-## DB multi with async 4
-(deep3.2-withthink)
-```python
-"""
-Example: Parallel Database Query Processing with multiprocessing and asyncio
-
-This example demonstrates how to combine multiprocessing and asyncio
-to efficiently query multiple database tables in parallel.
-"""
-
-import asyncio
-import multiprocessing as mp
-from multiprocessing import Queue, Manager
-from datetime import datetime, timedelta
-import oracledb
-from typing import Dict, Optional, List, Tuple
-import logging
-
-## Configure logging for better visibility
-logging.basicConfig(level=logging.INFO, format='%(processName)s - %(message)s')
-logger = logging.getLogger(__name__)
-
-class DatabaseConfig:
-    """Database configuration container"""
-    def __init__(self, username: str, password: str, dsn: str):
-        self.username = username
-        self.password = password
-        self.dsn = dsn
-
-class TableProcessor:
-    """
-    Main controller class that coordinates multiprocessing and async operations
-    """
-    
-    def __init__(self, db_config: DatabaseConfig, target_owner: str):
-        self.db_config = db_config
-        self.target_owner = target_owner
-        self.table_queue = Queue()
-        self.result_dict = Manager().dict()
-        self.processes = []
-        
-    def discover_tables_with_date_column(self) -> None:
-        """
-        Query all_tab_cols to find tables belonging to target_owner 
-        that have a column named 'insert_dtm'
-        """
-        try:
-            # Synchronous connection for initial discovery
-            with oracledb.connect(
-                user=self.db_config.username,
-                password=self.db_config.password,
-                dsn=self.db_config.dsn
-            ) as conn:
-                with conn.cursor() as cursor:
-                    query = """
-                    SELECT owner, table_name 
-                    FROM all_tab_cols 
-                    WHERE owner = :owner 
-                    AND column_name = 'INSERT_DTM'
-                    """
-                    cursor.execute(query, owner=self.target_owner.upper())
-                    
-                    tables_found = 0
-                    for owner, table_name in cursor:
-                        qualified_name = f"{owner}.{table_name}"
-                        self.table_queue.put(qualified_name)
-                        tables_found += 1
-                        logger.info(f"Discovered table: {qualified_name}")
-                    
-                    logger.info(f"Total tables found: {tables_found}")
-                    
-        except oracledb.Error as e:
-            logger.error(f"Error discovering tables: {e}")
-            raise
-        
-        # Add sentinel values to signal processes to stop
-        for _ in range(4):  # One for each process
-            self.table_queue.put(None)
-    
-    def start_processing(self, num_processes: int = 4) -> None:
-        """Start the multiprocessing workers"""
-        logger.info(f"Starting {num_processes} worker processes")
-        
-        for i in range(num_processes):
-            process = mp.Process(
-                target=worker_process,
-                args=(self.table_queue, self.result_dict, self.db_config),
-                name=f"Worker-{i+1}"
-            )
-            self.processes.append(process)
-            process.start()
-    
-    def wait_for_completion(self) -> None:
-        """Wait for all worker processes to complete"""
-        for process in self.processes:
-            process.join()
-        logger.info("All worker processes completed")
-    
-    def get_results(self) -> Dict[str, datetime]:
-        """Retrieve the final results from shared dictionary"""
-        return dict(self.result_dict)
-
-
-async def process_single_table(pool: oracledb.AsyncConnectionPool, table_name: str) -> Optional[Tuple[str, datetime]]:
-    """
-    Async function to process a single table and return max insert_dtm
-    
-    Args:
-        pool: Async connection pool
-        table_name: Fully qualified table name to query
-        
-    Returns:
-        Tuple of (table_name, max_date) or None if filtered out
-    """
-    try:
-        async with pool.acquire() as connection:
-            async with connection.cursor() as cursor:
-                # Query for the maximum insert_dtm value
-                query = f"SELECT MAX(insert_dtm) FROM {table_name}"
-                await cursor.execute(query)
-                result = await cursor.fetchone()
-                
-                max_date = result[0] if result else None
-                
-                # Filter criteria: discard None or dates older than 90 days
-                if max_date is None:
-                    logger.debug(f"Table {table_name}: No dates found")
-                    return None
-                
-                ninety_days_ago = datetime.now() - timedelta(days=90)
-                if max_date < ninety_days_ago:
-                    logger.debug(f"Table {table_name}: Max date {max_date} is older than 90 days")
-                    return None
-                
-                logger.info(f"Table {table_name}: Valid max date {max_date}")
-                return (table_name, max_date)
-                
-    except oracledb.Error as e:
-        logger.error(f"Error processing table {table_name}: {e}")
-        return None
-
-
-async def process_table_batch(pool: oracledb.AsyncConnectionPool, tables: List[str]) -> List[Optional[Tuple[str, datetime]]]:
-    """
-    Process multiple tables concurrently using asyncio
-    
-    Args:
-        pool: Async connection pool
-        tables: List of table names to process
-        
-    Returns:
-        List of results (some may be None)
-    """
-    # Create tasks for all tables in the batch
-    tasks = [process_single_table(pool, table) for table in tables]
-    
-    # Wait for all tasks to complete concurrently
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-    
-    # Handle any exceptions that occurred
-    valid_results = []
-    for result in results:
-        if isinstance(result, Exception):
-            logger.error(f"Task failed with exception: {result}")
-        elif result is not None:
-            valid_results.append(result)
-    
-    return valid_results
-
-
-def worker_process(table_queue: Queue, result_dict: Dict, db_config: DatabaseConfig) -> None:
-    """
-    Worker process function - runs async event loop and processes tables from queue
-    
-    Args:
-        table_queue: Multiprocessing queue containing table names
-        result_dict: Shared dictionary for storing results
-        db_config: Database connection configuration
-    """
-    
-    async def async_worker() -> None:
-        """Async worker that runs within the process"""
-        # Create async connection pool for this process
-        pool = await oracledb.create_pool_async(
-            user=db_config.username,
-            password=db_config.password,
-            dsn=db_config.dsn,
-            min=2,
-            max=4  # Limit connections per process
-        )
-        
-        try:
-            while True:
-                # Collect up to 4 tables to process concurrently
-                batch_tables = []
-                for _ in range(4):
-                    if not table_queue.empty():
-                        table_name = table_queue.get()
-                        if table_name is None:  # Sentinel value
-                            break
-                        batch_tables.append(table_name)
-                
-                if not batch_tables:
-                    break
-                
-                # Process the batch of tables concurrently
-                logger.info(f"{mp.current_process().name} processing batch: {batch_tables}")
-                batch_results = await process_table_batch(pool, batch_tables)
-                
-                # Store valid results in shared dictionary
-                for result in batch_results:
-                    if result:
-                        table_name, max_date = result
-                        result_dict[table_name] = max_date
-                        
-        finally:
-            await pool.close()
-    
-    # Run the async worker in this process
-    asyncio.run(async_worker())
-    logger.info(f"{mp.current_process().name} finished processing")
-
-
-def main():
-    """Main execution function"""
-    # Configuration - replace with your actual database credentials
-    db_config = DatabaseConfig(
-        username="your_username",
-        password="your_password", 
-        dsn="your_dsn"
-    )
-    
-    target_owner = "YOUR_SCHEMA"  # Replace with target schema owner
-    
-    # Create processor instance
-    processor = TableProcessor(db_config, target_owner)
-    
-    try:
-        # Step 1: Discover tables with insert_dtm column
-        logger.info("Step 1: Discovering tables with insert_dtm column")
-        processor.discover_tables_with_date_column()
-        
-        # Step 2: Start worker processes
-        logger.info("Step 2: Starting worker processes")
-        processor.start_processing(num_processes=4)
-        
-        # Step 3: Wait for completion
-        logger.info("Step 3: Waiting for worker completion")
-        processor.wait_for_completion()
-        
-        # Step 4: Display results
-        logger.info("Step 4: Processing complete. Results:")
-        results = processor.get_results()
-        
-        if results:
-            for table_name, max_date in results.items():
-                print(f"Table: {table_name}, Max insert_dtm: {max_date}")
-        else:
-            print("No tables met the criteria")
-            
-    except Exception as e:
-        logger.error(f"Main process error: {e}")
-
-
-if __name__ == "__main__":
-    # Required for multiprocessing on Windows and proper process spawning
-    mp.freeze_support()
     main()
 ```
 
 ---
 
-### Instructor Notes
+### Enhanced Instructor Notes - Batching Strategy
 
-#### Overview
-This example demonstrates a sophisticated pattern combining **multiprocessing** for CPU-level parallelism and **asyncio** for I/O-level concurrency to efficiently process multiple database queries.
+These additional instructor notes focus on the batching implementation and its importance for production systems.
 
-#### Key Concepts Breakdown
+---
 
-##### 1. Architecture Pattern
-- **Multiprocessing**: Spawns multiple Python processes to utilize multiple CPU cores
-- **Asyncio within processes**: Each process runs an async event loop to handle multiple concurrent database queries
-- **Producer-Consumer**: Main process produces work (table names), worker processes consume and process
+#### **Section A: Understanding Batch Processing (10-15 minutes)**
 
-##### 2. Component Explanation
+##### **1. Why Batching Matters**
 
-**DatabaseConfig Class**
-- Encapsulates connection parameters
-- Promotes clean configuration management
+**The Problem Without Batching:**
+```python
+## Original approach - fetches ALL rows into memory
+rows = await cursor.fetchall()  # Could be millions of rows!
+await target_cursor.executemany(insert_query, rows)
+```
 
-**TableProcessor Class** - Main Coordinator
-- Manages the overall workflow
-- Handles table discovery and result aggregation
-- Coordinates between synchronous and asynchronous parts
+**Issues:**
+- **Memory Overflow**: A table with 10 million rows × 1KB per row = ~10GB in memory
+- **Long Transactions**: Single commit at end; if it fails, all work is lost
+- **Network Saturation**: Large result sets can overwhelm network buffers
+- **Blocking**: Other operations wait while massive transfer completes
 
-**Worker Process Function**
-- Each process runs its own async event loop
-- Creates dedicated connection pool for the process
-- Processes tables in batches of 4 (configurable)
+**The Solution - Batching:**
+```python
+## New approach - fetch and insert in chunks
+while True:
+    rows_batch = await cursor.fetchmany(batch_size)  # 5000 rows at a time
+    if not rows_batch:
+        break
+    await target_cursor.executemany(insert_query, rows_batch)
+    await target_conn.commit()  # Commit each batch
+```
 
-**Async Functions**
-- `process_single_table()`: Handles individual table queries
-- `process_table_batch()`: Manages concurrent execution of multiple table queries
+**Benefits:**
+- **Constant Memory**: Memory usage bounded by batch_size, not table size
+- **Incremental Progress**: Each batch is committed; partial success possible
+- **Better Resource Utilization**: Smaller network packets, better flow control
+- **Checkpoint Recovery**: Can resume from last committed batch if failure occurs
 
-##### 3. Important Implementation Details
+**Visual Aid** (draw on whiteboard):
+```
+Without Batching:
+[Source DB] ========== ALL 1M ROWS =========> [Memory] => [Target DB]
+                     (10GB in memory!)
 
-**Connection Management**
-- Each process creates its own connection pool
-- Async connections are acquired from the pool per query
-- Proper resource cleanup with context managers
+With Batching (5000 rows):
+[Source DB] =5K=> [Mem] => [Target]
+            =5K=> [Mem] => [Target]  (commit)
+            =5K=> [Mem] => [Target]  (commit)
+            ... 200 times ...
+            =5K=> [Mem] => [Target]  (commit)
+```
 
-**Queue Management**
-- Main process populates queue with table names
-- Worker processes consume until encountering `None` sentinel values
-- Thread-safe communication between processes
+---
 
-**Error Handling**
-- Comprehensive exception handling at multiple levels
-- Results are filtered for exceptions
-- Graceful degradation when individual queries fail
+##### **2. Batch Size Selection**
 
-##### 4. Performance Considerations
+**Teaching Discussion**: "How do we choose the right batch size?"
 
-**Why Multiprocessing + Asyncio?**
-- **Multiprocessing**: Bypasses Python GIL for true parallelism
-- **Asyncio**: Efficient I/O concurrency within each process
-- **Combined**: Maximizes both CPU and I/O utilization
+**Factors to Consider:**
 
-**Connection Pool Sizing**
-- Each process has its own pool (min=2, max=4)
-- Prevents connection exhaustion while maintaining concurrency
-- Adjust based on database capacity
+| Factor | Small Batch (e.g., 100) | Large Batch (e.g., 50,000) |
+|--------|-------------------------|----------------------------|
+| Memory Usage | Low | High |
+| Commit Overhead | High (many commits) | Low (few commits) |
+| Network Efficiency | Poor (many round trips) | Good (fewer round trips) |
+| Recovery Granularity | Fine (lose little on failure) | Coarse (lose more on failure) |
+| Progress Visibility | Frequent updates | Infrequent updates |
 
-##### 5. Teaching Points
+**Rule of Thumb:**
+- **Small tables (<10K rows)**: Batch size doesn't matter much, can use larger
+- **Medium tables (10K-1M rows)**: 1,000-10,000 rows
+- **Large tables (>1M rows)**: 5,000-20,000 rows
+- **Very wide tables (many columns)**: Smaller batch (memory per row is high)
+- **Network-constrained**: Larger batch (fewer round trips)
 
-**Synchronous vs Asynchronous**
-- Compare with purely synchronous approach
-- Discuss I/O-bound vs CPU-bound tasks
-- Explain event loop concept
+**Default Choice: 5000**
+- Balances all factors reasonably
+- ~5-50MB per batch for typical rows (1-10KB each)
+- Manageable transaction size
+- Good progress visibility
 
-**Process Isolation**
-- Each process has separate memory space
-- Shared data requires special handling (Manager.dict)
-- No shared database connections between processes
+**Demonstrate Configuration:**
+```bash
+## Use default (5000)
+python sync_databases.py
 
-**Real-world Applications**
-- Database maintenance tasks
-- Data quality checks
-- Parallel ETL processing
-- Monitoring and alerting systems
+## Small batches for memory-constrained environment
+python sync_databases.py --batch-size 1000
 
-##### 6. Potential Enhancements for Discussion
+## Large batches for high-bandwidth, reliable network
+python sync_databases.py --batch-size 20000
+```
 
-**Error Recovery**
-- Retry mechanisms for failed queries
-- Circuit breaker pattern for database issues
+---
 
-**Monitoring**
-- Progress tracking
-- Performance metrics collection
-- Resource utilization monitoring
+##### **3. Code Walkthrough: Batching Implementation**
 
-**Configuration**
-- Environment-based configuration
-- Database connection string best practices
-- Pool size optimization
+**Step-by-Step Analysis of `sync_table_data`:**
 
-##### 7. Common Pitfalls to Highlight
+**Step 1: Configure Cursor Array Size**
+```python
+source_cursor.arraysize = batch_size
+```
 
-**Database Connection Issues**
-- Connection leaks in async code
-- Pool exhaustion
-- Proper cleanup in exception scenarios
+**What This Does:**
+- Sets internal buffer size for Oracle client library
+- When you `fetchmany(n)`, Oracle pre-fetches up to `arraysize` rows
+- Reduces round trips between Python and Oracle
 
-**Multiprocessing Challenges**
-- Pickling limitations
-- Shared state management complexity
-- Process startup overhead
+**Teaching Point**: This is an optimization. Without it, `fetchmany(5000)` might make 5000 individual fetches. With it, Oracle fetches in bulk.
 
-**Async/Await Misuse**
-- Blocking calls in async functions
-- Proper task management
-- Exception propagation in gather()
+**Step 2: Execute Query**
+```python
+await source_cursor.execute(fetch_query, cutoff_date=cutoff_date)
+```
 
-#### Demonstration Suggestions
+**Note**: Query execution doesn't fetch data yet—just prepares the result set.
 
-1. **Step-by-step Execution**: Run with logging enabled to show process creation and table processing
-2. **Performance Comparison**: Compare with single-process/single-query baseline
-3. **Error Simulation**: Introduce database errors to show graceful handling
-4. **Resource Monitoring**: Show CPU and memory usage during execution
+**Step 3: Batch Loop**
+```python
+while True:
+    rows_batch = await source_cursor.fetchmany(batch_size)
+    if not rows_batch:
+        break  # No more data
+```
 
-This example provides a solid foundation for understanding advanced Python concurrency patterns in database operations.
+**Key Points:**
+- `fetchmany(n)` returns up to `n` rows (might be fewer on last batch)
+- Returns empty list when no more data
+- Non-blocking (async) - other operations can run while waiting
+
+**Step 4: Insert Batch**
+```python
+await target_cursor.executemany(insert_query, rows_batch)
+```
+
+**How `executemany` Works:**
+- Takes list of parameter tuples: `[(val1, val2, ...), (val1, val2, ...), ...]`
+- Sends all to database in one network call
+- Database processes them efficiently (often in a single operation)
+
+**Performance Note**: `executemany` with 5000 rows is 100x+ faster than 5000 individual `execute` calls.
+
+**Step 5: Commit Each Batch**
+```python
+await target_conn.commit()
+```
+
+**Trade-offs:**
+- **Pro**: Progress is saved; failure only loses current batch
+- **Pro**: Releases locks on target database
+- **Con**: More commit overhead than single commit
+- **Con**: Data visible to other transactions incrementally (might be pro or con)
+
+**Alternative Strategy** (discuss with students):
+```python
+## Commit every N batches instead of every batch
+batch_counter = 0
+while True:
+    rows_batch = await source_cursor.fetchmany(batch_size)
+    if not rows_batch:
+        break
+    await target_cursor.executemany(insert_query, rows_batch)
+    batch_counter += 1
+    if batch_counter % 5 == 0:  # Commit every 5 batches
+        await target_conn.commit()
+
+## Final commit for remaining batches
+await target_conn.commit()
+```
+
+**Step 6: Progress Logging**
+```python
+if batch_number % 10 == 0:
+    logging.info(f"{table}: Synced {total_rows_inserted} rows so far...")
+```
+
+**Purpose**: For large tables, gives visibility into progress. User knows it's working, not hung.
+
+**Tuning**: Log every 10 batches = every 50,000 rows (with default batch size). Adjust as needed.
+
+---
+
+##### **4. Memory Analysis Exercise**
+
+**Interactive Calculation** (do with students):
+
+**Scenario**: Syncing a table with 2 million rows, each row ~2KB
+
+**Question 1**: Without batching, how much memory?
+- **Answer**: 2,000,000 rows × 2KB = 4GB
+- **Problem**: Most systems can't allocate 4GB for one table
+
+**Question 2**: With batch_size=5000, how much memory?
+- **Answer**: 5,000 rows × 2KB = 10MB
+- **Conclusion**: Manageable on any system
+
+**Question 3**: How many batches needed?
+- **Answer**: 2,000,000 / 5,000 = 400 batches
+
+**Question 4**: If each batch takes 2 seconds (network + insert), how long total?
+- **Answer**: 400 × 2s = 800s ≈ 13 minutes
+
+**Question 5**: What if we use batch_size=10,000 instead?
+- **Batches**: 2,000,000 / 10,000 = 200 batches
+- **Time**: 200 × 2s = 400s ≈ 7 minutes (faster!)
+- **Memory**: 10,000 × 2KB = 20MB (still fine)
+
+**Lesson**: Larger batches = fewer batches = less overhead = faster, but watch memory!
+
+---
+
+#### **Section B: Command-Line Interface (5 minutes)**
+
+**New Feature: Configurable Parameters**
+
+```python
+def parse_arguments():
+    parser = argparse.ArgumentParser(...)
+    parser.add_argument('--batch-size', type=int, default=5000, ...)
+    parser.add_argument('--workers', type=int, default=4, ...)
+    parser.add_argument('--async-batch', type=int, default=4, ...)
+    parser.add_argument('--verbose', action='store_true', ...)
+    return parser.parse_args()
+```
+
+**Teaching Points:**
+
+**1. Why Command-Line Arguments?**
+- Don't need to edit code to change settings
+- Can script with different parameters for different scenarios
+- Can be called from schedulers (cron, Airflow, etc.)
+
+**2. Using argparse**
+- Standard Python library for CLI parsing
+- Provides automatic help (`--help`)
+- Type validation (`type=int` ensures numeric input)
+- Defaults make all arguments optional
+
+**3. Demonstration**
+```bash
+## See help
+python sync_databases.py --help
+
+## Use defaults
+python sync_databases.py
+
+## Custom batch size
+python sync_databases.py --batch-size 10000
+
+## More workers for faster processing
+python sync_databases.py --workers 8
+
+## Debug mode
+python sync_databases.py --verbose
+
+## Combine multiple options
+python sync_databases.py --batch-size 2000 --workers 2 --verbose
+```
+
+**4. Access in Code**
+```python
+args = parse_arguments()
+## Pass to worker
+p = multiprocessing.Process(target=worker, args=(queue, shared_dict, args.batch_size))
+```
+
+---
+
+#### **Section C: Error Handling and Rollback (10 minutes)**
+
+**Enhanced Error Handling in Batched Processing:**
+
+```python
+try:
+    # ... batch processing ...
+    await target_cursor.executemany(insert_query, rows_batch)
+    await target_conn.commit()
+    total_rows_inserted += rows_in_batch
+except oracledb.Error as e:
+    logging.error(f"Error syncing data for {table}: {e}")
+    await target_conn.rollback()
+    return 0  # Return what was successfully inserted before error
+```
+
+**Discussion Points:**
+
+**1. Transaction Boundaries**
+- Each batch is a transaction
+- If batch 10 fails, batches 1-9 are already committed (safe)
+- Current batch (10) is rolled back
+- Batches 11+ are not attempted
+
+**2. Partial Success Handling**
+
+**Question**: "What if we want to retry failed batches?"
+
+**Answer**: Track progress externally:
+```python
+## Enhanced version with retry
+for batch_number in range(num_batches):
+    for attempt in range(3):  # 3 retries
+        try:
+            rows_batch = await source_cursor.fetchmany(batch_size)
+            await target_cursor.executemany(insert_query, rows_batch)
+            await target_conn.commit()
+            break  # Success, exit retry loop
+        except oracledb.Error as e:
+            if attempt == 2:  # Last attempt
+                logging.error(f"Batch {batch_number} failed after 3 attempts")
+                raise
+            logging.warning(f"Batch {batch_number} failed, retrying...")
+            await asyncio.sleep(2 ** attempt)  # Exponential backoff
+```
+
+**3. Idempotency Consideration**
+
+**Problem**: If sync is run twice, will it insert duplicates?
+- **Current implementation**: YES (uses INSERT, not MERGE)
+
+**Solution**: Use MERGE or track last_sync_time
+```python
+## Option 1: MERGE statement
+merge_query = f"""
+MERGE INTO {table} tgt
+USING (SELECT ... FROM source_table) src
+ON (tgt.primary_key = src.primary_key)
+WHEN MATCHED THEN UPDATE SET ...
+WHEN NOT MATCHED THEN INSERT ...
+"""
+
+## Option 2: Track last sync
+## Store max INSERT_DTM synced in control table
+## Next run: WHERE INSERT_DTM > last_synced_dtm
+```
+
+---
+
+#### **Section D: Performance Tuning and Monitoring (10 minutes)**
+
+**1. Monitoring Batch Progress**
+
+**Current Implementation:**
+```python
+if batch_number % 10 == 0:
+    logging.info(f"{table}: Synced {total_rows_inserted} rows so far...")
+```
+
+**Enhancement - Add Timing:**
+```python
+import time
+
+start_time = time.time()
+batch_start = time.time()
+
+while True:
+    rows_batch = await source_cursor.fetchmany(batch_size)
+    if not rows_batch:
+        break
+    
+    await target_cursor.executemany(insert_query, rows_batch)
+    await target_conn.commit()
+    
+    batch_time = time.time() - batch_start
+    total_rows_inserted += len(rows_batch)
+    
+    if batch_number % 10 == 0:
+        elapsed = time.time() - start_time
+        rate = total_rows_inserted / elapsed
+        logging.info(f"{table}: {total_rows_inserted} rows in {elapsed:.1f}s ({rate:.0f} rows/sec)")
+    
+    batch_start = time.time()
+```
+
+**2. Identifying Bottlenecks**
+
+**Teach students to ask:**
+- Is fetch from source slow? (Network latency, source DB load)
+- Is insert to target slow? (Network latency, target DB load, indexes)
+- Is processing slow? (Data transformation, Python overhead)
+
+**Diagnostic Approach:**
+```python
+## Add timing for each phase
+fetch_time = 0
+insert_time = 0
+commit_time = 0
+
+while True:
+    t0 = time.time()
+    rows_batch = await source_cursor.fetchmany(batch_size)
+    fetch_time += time.time() - t0
+    
+    if not rows_batch:
+        break
+    
+    t0 = time.time()
+    await target_cursor.executemany(insert_query, rows_batch)
+    insert_time += time.time() - t0
+    
+    t0 = time.time()
+    await target_conn.commit()
+    commit_time += time.time() - t0
+
+logging.info(f"Timing: fetch={fetch_time:.1f}s, insert={insert_time:.1f}s, commit={commit_time:.1f}s")
+```
+
+**Common Findings:**
+- **Fetch dominates**: Source DB is slow or far away → increase batch size
+- **Insert dominates**: Target has many indexes → consider disabling/rebuilding
+- **Commit dominates**: Many small batches → increase batch size or commit less frequently
+
+**3. Optimizing Based on Table Size**
+
+**Adaptive Batch Sizing:**
+```python
+async def determine_optimal_batch_size(conn, table):
+    """Estimate optimal batch size based on table size and row width."""
+    # Get row count
+    cursor = await conn.cursor()
+    await cursor.execute(f"SELECT COUNT(*) FROM {table}")
+    row_count = (await cursor.fetchone())[0]
+    
+    # Get average row size (Oracle-specific)
+    await cursor.execute(f"SELECT AVG_ROW_LEN FROM USER_TABLES WHERE TABLE_NAME = '{table_name}'")
+    avg_row_len = (await cursor.fetchone())[0] or 100  # Default if not available
+    
+    # Target 10MB per batch
+    target_batch_bytes = 10 * 1024 * 1024
+    optimal_batch = max(1000, min(50000, target_batch_bytes // avg_row_len))
+    
+    return optimal_batch
+```
+
+---
+
+#### **Section E: Real-World Scenarios and Case Studies (5 minutes)**
+
+**Scenario 1: Daily Incremental Sync**
+```bash
+## Run nightly via cron
+0 2 * * * /usr/bin/python3 /opt/sync/sync_databases.py --batch-size 10000 --workers 8
+```
+- Large batch size OK (off-peak hours)
+- More workers for faster completion
+
+**Scenario 2: Real-Time Sync (Run Every 5 Minutes)**
+```bash
+*/5 * * * * /usr/bin/python3 /opt/sync/sync_databases.py --batch-size 1000 --workers 2
+```
+- Smaller batch size (less impact on live systems)
+- Fewer workers (less resource contention)
+
+**Scenario 3: Initial Bulk Load**
+```bash
+## One-time massive sync
+python sync_databases.py --batch-size 50000 --workers 16
+```
+- Maximum batch size (speed priority)
+- Maximum workers (all available cores)
+
+**Scenario 4: Memory-Constrained Server**
+```bash
+python sync_databases.py --batch-size 500 --workers 2
+```
+- Minimal memory footprint
+- Few workers to avoid overloading
+
+---
+
+#### **Section F: Student Exercises - Batching Edition**
+
+**Beginner:**
+1. Run the script with different batch sizes (100, 1000, 10000, 50000) and time each. Plot results.
+2. Add a counter to show total batches processed across all tables
+3. Modify logging to show percentage complete for each table
+
+**Intermediate:**
+4. Implement adaptive batch sizing based on table row count
+5. Add a `--dry-run` mode that estimates time based on row counts (doesn't actually sync)
+6. Create a CSV report of sync statistics (table, rows_synced, duration, avg_rate)
+7. Implement "commit every N batches" instead of every batch
+
+**Advanced:**
+8. Add batch-level retry with exponential backoff
+9. Implement resume capability: store last successfully synced INSERT_DTM per table, resume from there
+10. Create a monitoring dashboard (using Flask) that shows real-time progress
+11. Optimize: use Oracle Direct Path Insert (hint: `cursor.setinputsizes()`)
+
+**Challenge:**
+12. Implement parallel batching: multiple workers on SAME large table (partition by ROWID ranges)
+
+---
+
+#### **Section G: Common Issues and Solutions**
+
+**Issue 1: "Batch size too large, memory error"**
+- **Symptom**: Python MemoryError or OS kills process
+- **Solution**: Reduce batch size via `--batch-size 1000`
+- **Prevention**: Monitor memory usage, set limits based on available RAM
+
+**Issue 2: "Syncing very slowly"**
+- **Symptom**: Low rows/sec rate
+- **Debug**: Check fetch vs insert vs commit timing
+- **Solutions**: 
+  - Increase batch size
+  - Increase workers
+  - Check network latency
+  - Check database load
+
+**Issue 3: "Commit failing with 'snapshot too old'"**
+- **Symptom**: Oracle ORA-01555 error
+- **Cause**: Long-running query, source data changed
+- **Solution**: Increase UNDO retention on source, or use flashback query
+
+**Issue 4: "Duplicate key errors on retry"**
+- **Symptom**: ORA-00001 after re-running sync
+- **Cause**: Previous run partially succeeded
+- **Solution**: Use MERGE instead of INSERT, or track last synced timestamp
+
+---
+
+This enhanced version with batching provides a more production-ready example that can handle real-world table sizes efficiently while teaching critical concepts about memory management, transaction boundaries, and performance optimization.
+
+## Part 3
+
+### Detailed Explanation of Two-Database Synchronization Changes
+
+#### Overview of Architectural Changes
+
+The transformation from a single-database monitoring system to a dual-database synchronization system required fundamental changes at every level of the architecture. Below is a comprehensive explanation of all modifications.
+
+---
+
+#### 1. CONNECTION ARCHITECTURE CHANGES
+
+##### Original (Single Database):
+```python
+### Workers only connected to ONE database
+def worker(queue, shared_dict):
+    async_conn = oracledb.connect_async(
+        user=DB_USERNAME,
+        password=DB_PASSWORD,
+        dsn=DB_DSN
+    )
+```
+
+##### Modified (Dual Database):
+```python
+### Workers now connect to TWO databases
+def worker(queue, shared_dict, batch_size):
+    source_conn = loop.run_until_complete(
+        oracledb.connect_async(
+            user=DB1_USERNAME,  # Source credentials
+            password=DB1_PASSWORD,
+            dsn=DB1_DSN
+        )
+    )
+    target_conn = loop.run_until_complete(
+        oracledb.connect_async(
+            user=DB2_USERNAME,  # Target credentials
+            password=DB2_PASSWORD,
+            dsn=DB2_DSN
+        )
+    )
+```
+
+##### Why This Change:
+- **Dual Connection Requirement**: To synchronize between databases, each worker must maintain simultaneous connections to both
+- **Independent Credentials**: Each database may have different authentication (different users, passwords, connection strings)
+- **Separate Event Loops**: Both connections share the same event loop within a worker process, enabling concurrent operations across databases
+- **Resource Implications**: Memory footprint doubles (two connection pools), network bandwidth doubles (two active connections per worker)
+
+##### Connection Management Details:
+
+**Process-Level Isolation:**
+```
+Main Process: No database connections (only initial discovery)
+  |
+  ├── Worker 1: Source Conn #1 + Target Conn #1
+  ├── Worker 2: Source Conn #2 + Target Conn #2  
+  ├── Worker 3: Source Conn #3 + Target Conn #3
+  └── Worker 4: Source Conn #4 + Target Conn #4
+```
+
+**Why Not Share Connections?**
+- Database connections are not process-safe (cannot be pickled/passed between processes)
+- Each process needs its own independent connections
+- Total connections: 2 × NUM_WORKERS (8 connections with 4 workers)
+
+**Connection Lifecycle:**
+1. Worker starts → Create both connections
+2. Process tables → Use both connections concurrently
+3. Worker finishes → Close both connections gracefully
+
+---
+
+#### 2. DATA FLOW TRANSFORMATION
+
+##### Original Flow (Single Database - Read Only):
+```
+[Source DB]
+    ↓
+  Query max(INSERT_DTM)
+    ↓
+  Filter (>90 days?)
+    ↓
+  Store in shared_dict
+```
+
+##### New Flow (Dual Database - Read + Write):
+```
+[Source DB]                    [Target DB]
+    ↓                              ↓
+  Query max(INSERT_DTM)      Query max(INSERT_DTM)
+    ↓                              ↓
+    └──────── Compare ─────────────┘
+               ↓
+         Decision Logic
+         ├── Skip (target up-to-date)
+         └── Sync (target behind)
+               ↓
+        [Source DB] ──fetch rows──> [Memory]
+                                       ↓
+                              [Target DB] ←─insert rows
+```
+
+##### Key Changes in Data Flow:
+
+**1. Bidirectional Queries:**
+```python
+### Concurrent queries to both databases
+source_max_task = fetch_max_insert_dtm(source_conn, table)
+target_max_task = fetch_max_insert_dtm(target_conn, table)
+source_max_dtm, target_max_dtm = await asyncio.gather(source_max_task, target_max_task)
+```
+
+**Why Concurrent?**
+- Running sequentially would double the time
+- `asyncio.gather()` executes both queries simultaneously
+- While waiting for source DB, target DB query proceeds
+- Total time = max(source_query_time, target_query_time) instead of sum
+
+**2. Data Movement Pipeline:**
+```python
+### NEW: Actual data transfer between databases
+async def sync_table_data(source_conn, target_conn, table, ...):
+    # Step 1: Fetch from source
+    await source_cursor.execute(f"SELECT * FROM {table} WHERE INSERT_DTM > :cutoff")
+    rows_batch = await source_cursor.fetchmany(batch_size)
+    
+    # Step 2: Insert to target
+    await target_cursor.executemany(insert_query, rows_batch)
+    await target_conn.commit()
+```
+
+**Data Path Details:**
+1. **Source DB**: Data lives in database storage
+2. **Oracle Client**: Fetches data over network (SQL*Net protocol)
+3. **Python Memory**: Holds batch in list of tuples
+4. **Oracle Client**: Sends data to target over network
+5. **Target DB**: Receives and commits data
+
+---
+
+#### 3. NEW FUNCTIONS FOR TWO-DATABASE OPERATIONS
+
+##### Function 1: `check_table_exists()`
+
+**Purpose:** Verify that a table discovered in the source also exists in the target
+
+**Why Needed:**
+- Source and target schemas may differ
+- Source might have tables that target doesn't have
+- Prevents errors when trying to sync to non-existent tables
+
+**Implementation:**
+```python
+async def check_table_exists(async_conn: oracledb.AsyncConnection, owner: str, table_name: str) -> bool:
+    """
+    Check if a table exists in the database and has an INSERT_DTM column.
+    """
+    query = """
+    SELECT COUNT(*)
+    FROM ALL_TAB_COLS
+    WHERE OWNER = :owner
+      AND TABLE_NAME = :table_name
+      AND COLUMN_NAME = 'INSERT_DTM'
+      AND DATA_TYPE = 'DATE'
+    """
+    await cursor.execute(query, owner=owner.upper(), table_name=table_name.upper())
+    result = await cursor.fetchone()
+    return result[0] > 0 if result else False
+```
+
+**Decision Logic:**
+```python
+target_exists = await check_table_exists(target_conn, owner, table_name)
+if not target_exists:
+    logging.info(f"{table}: Does not exist in target database, skipping")
+    return  # Skip this table entirely
+```
+
+**Edge Cases Handled:**
+- Table exists but no INSERT_DTM column → Returns False
+- Table doesn't exist at all → Returns False
+- Column exists but wrong data type (e.g., VARCHAR2) → Returns False
+
+---
+
+##### Function 2: `get_table_columns()`
+
+**Purpose:** Dynamically discover column structure for building INSERT statements
+
+**Why Needed:**
+- We don't know the table schema at design time
+- Each table has different columns
+- Must construct INSERT statements dynamically
+- Column order matters for INSERT VALUES
+
+**Implementation:**
+```python
+async def get_table_columns(async_conn, owner, table_name):
+    """
+    Get the list of column names for a table in proper order.
+    """
+    query = """
+    SELECT COLUMN_NAME
+    FROM ALL_TAB_COLS
+    WHERE OWNER = :owner
+      AND TABLE_NAME = :table_name
+    ORDER BY COLUMN_ID  -- CRITICAL: Preserves column order
+    """
+    await cursor.execute(query, owner=owner.upper(), table_name=table_name.upper())
+    result = await cursor.fetchall()
+    return [row[0] for row in result]
+```
+
+**How It's Used:**
+```python
+columns = await get_table_columns(source_conn, owner, table_name)
+### Returns: ['ID', 'NAME', 'INSERT_DTM', 'STATUS']
+
+### Build SQL components
+column_list = ', '.join(columns)
+### Result: "ID, NAME, INSERT_DTM, STATUS"
+
+param_placeholders = ', '.join([f':{i+1}' for i in range(len(columns))])
+### Result: ":1, :2, :3, :4"
+
+### Final INSERT statement
+insert_query = f"INSERT INTO {table} ({column_list}) VALUES ({param_placeholders})"
+### Result: "INSERT INTO OWNER.TABLE (ID, NAME, INSERT_DTM, STATUS) VALUES (:1, :2, :3, :4)"
+```
+
+**Why ORDER BY COLUMN_ID is Critical:**
+```python
+### If columns are out of order, data goes to wrong columns!
+### Correct order: ID, NAME, INSERT_DTM
+### Wrong order:   NAME, ID, INSERT_DTM
+
+### Fetched row: (123, 'Alice', '2024-01-01')
+### With correct order: ID=123, NAME='Alice', INSERT_DTM='2024-01-01' ✓
+### With wrong order:   NAME=123, ID='Alice', INSERT_DTM='2024-01-01' ✗ (Error!)
+```
+
+**Assumption and Risk:**
+- Assumes source and target have identical schemas
+- If columns differ, INSERT will fail
+- Enhancement needed: Compare columns from both databases
+
+---
+
+##### Function 3: `sync_table_data()` - The Core Synchronization Engine
+
+This is the most complex new function. Let's break it down completely.
+
+**Function Signature:**
+```python
+async def sync_table_data(
+    source_conn: oracledb.AsyncConnection,  # Read from here
+    target_conn: oracledb.AsyncConnection,  # Write to here
+    table: str,                              # Which table to sync
+    source_max_dtm: datetime,                # Latest date in source
+    target_max_dtm: Optional[datetime],      # Latest date in target (or None)
+    batch_size: int                          # Rows per batch
+) -> int:                                    # Returns rows copied
+```
+
+**Step-by-Step Execution:**
+
+###### **Phase 1: Metadata Discovery**
+```python
+owner, table_name = table.split('.')  # "HR.EMPLOYEES" → "HR", "EMPLOYEES"
+columns = await get_table_columns(source_conn, owner, table_name)
+### Returns: ['EMP_ID', 'NAME', 'DEPT', 'SALARY', 'INSERT_DTM']
+
+if not columns:
+    logging.warning(f"No columns found for {table}, skipping sync")
+    return 0
+```
+
+**Why This Matters:**
+- Can't build INSERT without knowing columns
+- Validates table actually has columns (not a view with issues, etc.)
+
+###### **Phase 2: Determine Cutoff Date**
+```python
+if target_max_dtm is None:
+    # Target is empty, sync last 90 days from source
+    cutoff_date = datetime.now() - timedelta(days=90)
+else:
+    # Target has data, sync only newer records
+    cutoff_date = target_max_dtm
+```
+
+**Decision Logic Explanation:**
+
+**Scenario A: Target Table is Empty (target_max_dtm = None)**
+```
+Source:  [Records from 2020-01-01 to 2024-01-15]
+Target:  [Empty]
+Cutoff:  2024-01-15 - 90 days = 2023-10-17
+Action:  Copy all records from 2023-10-17 to 2024-01-15
+```
+
+**Why not copy all historical data?**
+- Could be millions of old records
+- 90-day window balances completeness vs. performance
+- Configurable in production (could be parameter)
+
+**Scenario B: Target Has Data (target_max_dtm = 2024-01-01)**
+```
+Source:  [Max INSERT_DTM = 2024-01-15]
+Target:  [Max INSERT_DTM = 2024-01-01]
+Cutoff:  2024-01-01
+Action:  Copy records from 2024-01-01 to 2024-01-15
+```
+
+**Incremental Sync Pattern:**
+- Only copy records newer than target's latest
+- Efficient: No duplicate data transferred
+- Idempotent: Can re-run safely (no duplicates if INSERT_DTM is unique)
+
+###### **Phase 3: Construct SQL Statements**
+```python
+column_list = ', '.join(columns)
+### "EMP_ID, NAME, DEPT, SALARY, INSERT_DTM"
+
+param_placeholders = ', '.join([f':{i+1}' for i in range(len(columns))])
+### ":1, :2, :3, :4, :5"
+
+fetch_query = f"""
+SELECT {column_list}
+FROM {table}
+WHERE INSERT_DTM > :cutoff_date
+ORDER BY INSERT_DTM
+"""
+
+insert_query = f"""
+INSERT INTO {table} ({column_list})
+VALUES ({param_placeholders})
+"""
+```
+
+**SQL Injection Safety:**
+- Table name comes from `ALL_TAB_COLS` (system view), not user input → Safe
+- Column names come from `ALL_TAB_COLS` → Safe
+- Cutoff date uses bind variable (`:cutoff_date`) → Safe
+
+**Why ORDER BY INSERT_DTM?**
+- Ensures chronological insertion
+- Helps with debugging (can see progress)
+- If sync fails mid-way, can resume from last timestamp
+
+###### **Phase 4: Batched Data Transfer**
+
+**Setup:**
+```python
+source_cursor = await source_conn.cursor()
+source_cursor.arraysize = batch_size  # Optimize fetch buffer
+await source_cursor.execute(fetch_query, cutoff_date=cutoff_date)
+
+target_cursor = await target_conn.cursor()
+```
+
+**The Batch Loop:**
+```python
+total_rows_inserted = 0
+batch_number = 0
+
+while True:
+    # PULL from source
+    rows_batch = await source_cursor.fetchmany(batch_size)
+    
+    if not rows_batch:
+        break  # No more data
+    
+    batch_number += 1
+    rows_in_batch = len(rows_batch)
+    
+    # PUSH to target
+    await target_cursor.executemany(insert_query, rows_batch)
+    
+    # COMMIT (checkpoint)
+    await target_conn.commit()
+    
+    total_rows_inserted += rows_in_batch
+    
+    # Progress logging
+    if batch_number % 10 == 0:
+        logging.info(f"{table}: Synced {total_rows_inserted} rows so far...")
+```
+
+**Detailed Batch Execution Example:**
+
+Assume table has 12,000 rows with `batch_size=5000`:
+
+**Iteration 1:**
+```python
+rows_batch = await source_cursor.fetchmany(5000)
+### Returns 5000 rows: [(1, 'Alice', ...), (2, 'Bob', ...), ...]
+await target_cursor.executemany(insert_query, rows_batch)
+### Inserts 5000 rows in one operation
+await target_conn.commit()
+### Commits: 5000 rows now permanent in target
+total_rows_inserted = 5000
+```
+
+**Iteration 2:**
+```python
+rows_batch = await source_cursor.fetchmany(5000)
+### Returns next 5000 rows
+await target_cursor.executemany(insert_query, rows_batch)
+await target_conn.commit()
+total_rows_inserted = 10000
+logging.info(f"{table}: Synced 10000 rows so far...")  # Progress log
+```
+
+**Iteration 3:**
+```python
+rows_batch = await source_cursor.fetchmany(5000)
+### Returns only 2000 rows (last batch)
+await target_cursor.executemany(insert_query, rows_batch)
+await target_conn.commit()
+total_rows_inserted = 12000
+```
+
+**Iteration 4:**
+```python
+rows_batch = await source_cursor.fetchmany(5000)
+### Returns empty list []
+if not rows_batch:
+    break  # Exit loop
+```
+
+**Memory Profile During Batch Loop:**
+```
+Batch 1: Fetch 5000 → Memory: 5000 rows → Insert → Commit → Memory: 0 rows
+Batch 2: Fetch 5000 → Memory: 5000 rows → Insert → Commit → Memory: 0 rows
+Batch 3: Fetch 2000 → Memory: 2000 rows → Insert → Commit → Memory: 0 rows
+```
+Peak memory: Only 5000 rows, not all 12,000!
+
+###### **Phase 5: Error Handling**
+```python
+except oracledb.Error as e:
+    logging.error(f"Error syncing data for {table}: {e}")
+    await target_conn.rollback()
+    logging.info(f"{table}: Rolled back transaction due to error")
+    return 0  # Return 0 rows (or return total_rows_inserted if you want partial count)
+```
+
+**Error Scenarios:**
+
+**Scenario 1: Network Failure During Fetch**
+```
+Batch 1: Success (5000 rows committed)
+Batch 2: Success (5000 rows committed)
+Batch 3: Network error during fetchmany()
+Result: Exception raised, rollback called
+Final state: 10,000 rows in target (Batches 1-2 preserved)
+```
+
+**Scenario 2: Constraint Violation During Insert**
+```
+Batch 1: Success (5000 rows committed)
+Batch 2: ORA-00001 (duplicate key on row 3,456)
+Result: Exception raised, Batch 2 rolled back
+Final state: 5,000 rows in target (Batch 1 preserved)
+```
+
+**Why Batch Commits are Crucial:**
+- Without: Entire sync would fail, 0 rows inserted
+- With: Partial progress saved (all completed batches)
+
+###### **Phase 6: Cleanup and Return**
+```python
+await source_cursor.close()
+await target_cursor.close()
+
+if total_rows_inserted > 0:
+    logging.info(f"{table}: Successfully copied {total_rows_inserted} rows")
+else:
+    logging.info(f"{table}: No new records to sync")
+
+return total_rows_inserted
+```
+
+---
+
+#### 4. MODIFIED ORCHESTRATION FUNCTIONS
+
+##### `process_single_table()` - Complete Rewrite
+
+**Original Function:**
+```python
+async def process_single_table(async_conn, table, cutoff_date, shared_dict):
+    # Single connection
+    max_dtm = await fetch_max_insert_dtm(async_conn, table)
+    if max_dtm and max_dtm >= cutoff_date:
+        shared_dict[table] = max_dtm
+```
+
+**New Function:**
+```python
+async def process_single_table(
+    source_conn,      # NEW: Two connections
+    target_conn, 
+    table, 
+    cutoff_date, 
+    batch_size,       # NEW: Batch configuration
+    shared_dict
+):
+    owner, table_name = table.split('.')
+    
+    # STEP 1: Check target existence (NEW)
+    target_exists = await check_table_exists(target_conn, owner, table_name)
+    if not target_exists:
+        return
+    
+    # STEP 2: Get max dates from BOTH databases (CHANGED)
+    source_max_task = fetch_max_insert_dtm(source_conn, table)
+    target_max_task = fetch_max_insert_dtm(target_conn, table)
+    source_max_dtm, target_max_dtm = await asyncio.gather(source_max_task, target_max_task)
+    
+    # STEP 3: Filter source (same as before)
+    if source_max_dtm is None or source_max_dtm < cutoff_date:
+        return
+    
+    # STEP 4: Compare and decide (NEW)
+    if target_max_dtm is None:
+        needs_sync = True
+    elif target_max_dtm < source_max_dtm:
+        needs_sync = True
+    else:
+        needs_sync = False
+    
+    # STEP 5: Sync data if needed (NEW)
+    if needs_sync:
+        rows_synced = await sync_table_data(
+            source_conn, target_conn, table, 
+            source_max_dtm, target_max_dtm, batch_size
+        )
+        shared_dict[table] = {
+            'source_max': source_max_dtm,
+            'target_max_before': target_max_dtm,
+            'rows_synced': rows_synced
+        }
+```
+
+**Key Changes:**
+
+1. **Dual Connection Parameters**: Function now requires both connections
+2. **Existence Check**: New prerequisite before any sync attempt
+3. **Concurrent Max Queries**: Uses `gather()` for parallelism
+4. **Comparison Logic**: Determines if sync needed
+5. **Data Movement**: Actually syncs data (not just metadata)
+6. **Enhanced Result Structure**: Stores before/after state and row count
+
+---
+
+##### `process_tables_batch()` - Signature Change
+
+**Original:**
+```python
+async def process_tables_batch(async_conn, tables, shared_dict, cutoff_date):
+    tasks = [process_single_table(async_conn, table, cutoff_date, shared_dict) 
+             for table in tables]
+```
+
+**Modified:**
+```python
+async def process_tables_batch(
+    source_conn,    # Two connections
+    target_conn, 
+    tables, 
+    cutoff_date, 
+    batch_size,     # New parameter
+    shared_dict
+):
+    tasks = [
+        process_single_table(source_conn, target_conn, table, cutoff_date, batch_size, shared_dict)
+        for table in tables
+    ]
+```
+
+**Why This Matters:**
+- All async operations within batch now have access to both connections
+- Batch size is propagated to data sync operations
+- Maintains concurrent execution (still uses `gather()`)
+
+---
+
+##### `worker()` - Major Restructuring
+
+**Original Worker:**
+```python
+def worker(queue, shared_dict):
+    # Create ONE connection
+    async_conn = oracledb.connect_async(...)
+    
+    while not queue.empty():
+        batch = []
+        for _ in range(4):
+            batch.append(queue.get_nowait())
+        
+        loop.run_until_complete(
+            process_tables_batch(async_conn, batch, shared_dict, cutoff_date)
+        )
+    
+    loop.run_until_complete(async_conn.close())
+```
+
+**Modified Worker:**
+```python
+def worker(queue, shared_dict, batch_size):  # New parameter
+    # Create TWO connections
+    source_conn = loop.run_until_complete(
+        oracledb.connect_async(user=DB1_USERNAME, ...)
+    )
+    target_conn = loop.run_until_complete(
+        oracledb.connect_async(user=DB2_USERNAME, ...)
+    )
+    
+    while not queue.empty():
+        batch = []
+        for _ in range(ASYNC_BATCH_SIZE):
+            batch.append(queue.get_nowait())
+        
+        loop.run_until_complete(
+            process_tables_batch(
+                source_conn,    # Both connections passed
+                target_conn, 
+                batch, 
+                cutoff_date, 
+                batch_size,     # Batch size passed
+                shared_dict
+            )
+        )
+    
+    # Close BOTH connections
+    loop.run_until_complete(source_conn.close())
+    loop.run_until_complete(target_conn.close())
+```
+
+**Changes Summary:**
+1. Dual connection setup at worker start
+2. Batch size parameter received and passed through
+3. Both connections passed to processing functions
+4. Both connections closed at worker end
+
+---
+
+#### 5. SHARED STATE STRUCTURE CHANGES
+
+##### Original Shared Dictionary:
+```python
+shared_dict[table] = max_dtm
+### Example: {'HR.EMPLOYEES': datetime(2024, 1, 15, 10, 30, 0)}
+```
+
+**Simple structure:** Just stores the max date
+
+##### Modified Shared Dictionary:
+```python
+shared_dict[table] = {
+    'source_max': source_max_dtm,
+    'target_max_before': target_max_dtm,
+    'rows_synced': rows_synced
+}
+### Example:
+### {
+###   'HR.EMPLOYEES': {
+###       'source_max': datetime(2024, 1, 15, 10, 30, 0),
+###       'target_max_before': datetime(2024, 1, 10, 8, 15, 0),
+###       'rows_synced': 1547
+###   }
+### }
+```
+
+**Why More Complex?**
+- **Audit Trail**: Shows before/after state
+- **Verification**: Can confirm sync worked (compare dates)
+- **Metrics**: Track how much data moved
+- **Debugging**: If something looks wrong, have context
+
+**Alternative Structure (Even More Detailed):**
+```python
+shared_dict[table] = {
+    'source_max': source_max_dtm,
+    'target_max_before': target_max_dtm,
+    'target_max_after': new_target_max,  # Could re-query after sync
+    'rows_synced': rows_synced,
+    'duration_seconds': elapsed_time,
+    'sync_timestamp': datetime.now(),
+    'status': 'success' | 'partial' | 'failed'
+}
+```
+
+---
+
+#### 6. PROCESS SPAWNING AND PARAMETER PASSING
+
+##### Original:
+```python
+processes = []
+for _ in range(4):
+    p = multiprocessing.Process(
+        target=worker, 
+        args=(queue, shared_dict)
+    )
+    p.start()
+    processes.append(p)
+```
+
+##### Modified:
+```python
+processes = []
+for _ in range(args.workers):  # Configurable worker count
+    p = multiprocessing.Process(
+        target=worker, 
+        args=(queue, shared_dict, args.batch_size)  # Batch size passed
+    )
+    p.start()
+    processes.append(p)
+```
+
+**Changes:**
+1. Worker count now configurable (from command-line args)
+2. Batch size parameter added to args tuple
+3. Each worker receives its own copy of batch_size value
+
+**Multiprocessing Internals:**
+```python
+### When process starts, Python pickles the arguments:
+pickled_args = pickle.dumps((queue, shared_dict, args.batch_size))
+
+### New process unpickles them:
+queue, shared_dict, batch_size = pickle.loads(pickled_args)
+
+### Each process has its own copy of batch_size (an integer)
+### But queue and shared_dict are proxies to manager objects (shared)
+```
+
+---
+
+#### 7. MAIN FUNCTION EVOLUTION
+
+##### Key Changes in `main()`:
+
+**1. Command-Line Argument Parsing (NEW):**
+```python
+args = parse_arguments()
+
+logging.info(f"Configuration:")
+logging.info(f"  - Batch size: {args.batch_size} rows")
+logging.info(f"  - Worker processes: {args.workers}")
+logging.info(f"  - Async batch size: {args.async_batch} tables per worker")
+```
+
+**2. Results Display Enhancement:**
+
+**Original:**
+```python
+for table, max_dtm in shared_dict.items():
+    print(f"{table}: {max_dtm}")
+```
+
+**Modified:**
+```python
+total_rows_synced = 0
+for table, result in sorted(shared_dict.items()):
+    logging.info(f"\nTable: {table}")
+    logging.info(f"  Source max INSERT_DTM: {result['source_max']}")
+    logging.info(f"  Target max INSERT_DTM (before): {result['target_max_before']}")
+    logging.info(f"  Rows synchronized: {result['rows_synced']}")
+    total_rows_synced += result['rows_synced']
+
+logging.info(f"SUMMARY: {len(shared_dict)} tables synced, {total_rows_synced} total rows copied")
+```
+
+**Benefits:**
+- Shows comprehensive sync details
+- Calculates aggregate metrics
+- Sorted output (easier to read)
+- Professional logging format
+
+---
+
+#### 8. TRANSACTION AND CONSISTENCY CONSIDERATIONS
+
+##### Transaction Boundaries:
+
+**Original (Single DB):**
+- No writes, so no transactions
+- Read-only queries (no commit needed)
+
+**Modified (Dual DB):**
+- **Source**: Read-only (no transactions needed)
+- **Target**: Write operations (transactions critical)
+
+**Transaction Strategy:**
+```python
+### Each batch is a separate transaction
+while True:
+    rows_batch = await source_cursor.fetchmany(batch_size)
+    if not rows_batch:
+        break
+    
+    # Transaction starts implicitly
+    await target_cursor.executemany(insert_query, rows_batch)
+    
+    # Commit transaction (makes changes permanent)
+    await target_conn.commit()
+```
+
+**What If We Committed Only at the End?**
+```python
+### DON'T DO THIS for large tables:
+while True:
+    rows_batch = await source_cursor.fetchmany(batch_size)
+    await target_cursor.executemany(insert_query, rows_batch)
+    # No commit here
+
+await target_conn.commit()  # Single commit at end
+```
+
+**Problems:**
+1. **Memory**: Oracle keeps undo/redo for entire transaction (could be GB)
+2. **Lock Duration**: Locks held for entire sync (blocks other operations)
+3. **Rollback Risk**: If error at end, lose ALL work
+4. **UNDO Segment**: May exceed space ("snapshot too old" error)
+
+**Per-Batch Commits Solve:**
+- ✓ Constant memory usage
+- ✓ Short lock duration
+- ✓ Incremental progress (partial success possible)
+- ✓ Manageable undo segments
+
+---
+
+#### 9. CONSISTENCY AND ISOLATION CONCERNS
+
+##### Read Consistency:
+
+**Question**: What if source data changes during sync?
+
+**Example Scenario:**
+```
+Time T0: Begin sync, execute query: SELECT * WHERE INSERT_DTM > '2024-01-01'
+Time T1: Source table receives new inserts with INSERT_DTM = '2024-01-10'
+Time T2: Fetch batch 10 from cursor
+Time T3: More inserts happen in source
+Time T4: Fetch batch 11 from cursor
+```
+
+**What Happens?**
+- Oracle provides **read-consistent view** (snapshot isolation)
+- Cursor sees data as it existed at T0 (query execution time)
+- New inserts at T1 and T3 are NOT seen by this cursor
+- Next sync will pick them up (they'll have INSERT_DTM > source_max_dtm from this run)
+
+**This is GOOD:**
+- Consistent snapshot prevents anomalies
+- No risk of seeing partial updates
+- Incremental sync pattern handles new data on next run
+
+##### Write Consistency:
+
+**Question**: What if two workers try to sync same table?
+
+**Answer**: They won't, due to queue design:
+```python
+### Worker A
+table = queue.get_nowait()  # Gets "HR.EMPLOYEES"
+
+### Worker B
+table = queue.get_nowait()  # Gets "HR.DEPARTMENTS" (different table)
+```
+
+Each table appears in queue only once, so only one worker processes it.
+
+**But what if we ran two instances of the script simultaneously?**
+- Both would try to sync same tables
+- **Risk**: Duplicate inserts (if using INSERT)
+- **Solution**: Use MERGE or SELECT before INSERT, or use locking table
+
+---
+
+#### 10. PERFORMANCE IMPLICATIONS
+
+##### Comparison: Single DB vs Dual DB
+
+**Single DB Version:**
+- 4 workers × 1 connection = 4 database connections
+- Operations: Read only (SELECT queries)
+- Network: One-way (DB → Python)
+- CPU: Minimal (just comparing dates)
+- Memory: Negligible (only metadata)
+
+**Dual DB Version:**
+- 4 workers × 2 connections = 8 database connections
+- Operations: Read (SELECT) + Write (INSERT)
+- Network: Bidirectional (Source→Python, Python→Target)
+- CPU: Higher (data serialization/deserialization)
+- Memory: batch_size × row_size × workers
+
+**Resource Usage Example:**
+
+Assume 4 workers, batch_size=5000, average row size=1KB:
+
+```
+Memory per worker = 5000 rows × 1KB × 2 (source + target buffers)
+                  = 10MB per worker
+                  
+Total memory      = 10MB × 4 workers = 40MB
+                  + Python overhead + connection overhead
+                  ≈ 100MB total
+```
+
+**Network Bandwidth:**
+```
+If syncing 100,000 rows/minute at 1KB/row:
+= 100MB/minute
+= 1.67MB/second
+= 13.3 Mbps
+
+Split across 4 workers = ~3.3 Mbps per worker
+```
+
+**Database Load:**
+- **Source DB**: 4 concurrent SELECT cursors (light load)
+- **Target DB**: 4 concurrent INSERT operations (heavier - indexes, constraints, logging)
+
+---
+
+#### 11. ERROR HANDLING ENHANCEMENTS
+
+##### New Error Scenarios:
+
+**1. Second Database Unavailable:**
+```python
+try:
+    target_conn = loop.run_until_complete(
+        oracledb.connect_async(user=DB2_USERNAME, ...)
+    )
+except oracledb.Error as e:
+    logging.error(f"Worker failed to connect to target database: {e}")
+    # Close source connection
+    loop.run_until_complete(source_conn.close())
+    loop.close()
+    return
+```
+
+**Why Both Connections Required:**
+- Can't sync with only source connection
+- Must fail gracefully if target unreachable
+- Clean up source connection to avoid leaks
+
+**2. Schema Mismatch:**
+```python
+columns = await get_table_columns(source_conn, owner, table_name)
+if not columns:
+    logging.warning(f"No columns found for {table}, skipping sync")
+    return 0
+```
+
+Handles:
+- Table exists but is empty definition (corrupted metadata)
+- Insufficient privileges to read metadata
+- Table dropped between discovery and sync
+
+**3. Data Constraint Violations:**
+```python
+except oracledb.Error as e:
+    if 'ORA-00001' in str(e):  # Unique constraint
+        logging.error(f"Duplicate key error in {table}")
+    elif 'ORA-02291' in str(e):  # Foreign key violation
+        logging.error(f"Referential integrity error in {table}")
+    else:
+        logging.error(f"Database error in {table}: {e}")
+    
+    await target_conn.rollback()
+    return 0
+```
+
+---
+
+#### 12. CONFIGURATION MANAGEMENT
+
+##### Original Configuration:
+```python
+### Hardcoded constants
+DB_DSN = "..."
+DB_USERNAME = "..."
+DB_PASSWORD = "..."
+```
+
+##### Modified Configuration:
+```python
+### Two sets of credentials
+DB1_DSN = "source_dsn_here"
+DB1_USERNAME = "source_username"
+DB1_PASSWORD = "source_password"
+
+DB2_DSN = "target_dsn_here"
+DB2_USERNAME = "target_username"
+DB2_PASSWORD = "target_password"
+
+### Plus command-line configurability
+args = parse_arguments()
+batch_size = args.batch_size
+num_workers = args.workers
+```
+
+**Production Enhancement:**
+```python
+### Use environment variables
+import os
+
+DB1_DSN = os.getenv('SOURCE_DB_DSN')
+DB1_USERNAME = os.getenv('SOURCE_DB_USER')
+DB1_PASSWORD = os.getenv('SOURCE_DB_PASSWORD')
+
+DB2_DSN = os.getenv('TARGET_DB_DSN')
+DB2_USERNAME = os.getenv('TARGET_DB_USER')
+DB2_PASSWORD = os.getenv('TARGET_DB_PASSWORD')
+
+if not all([DB1_DSN, DB1_USERNAME, DB1_PASSWORD, DB2_DSN, DB2_USERNAME, DB2_PASSWORD]):
+    raise ValueError("Missing required database credentials in environment")
+```
+
+---
+
+#### SUMMARY OF ALL CHANGES
+
+| Aspect | Original | Modified | Reason |
+|--------|----------|----------|--------|
+| **Connections** | 1 per worker | 2 per worker | Need access to both databases |
+| **Operations** | Read only | Read + Write | Must transfer data |
+| **Functions Added** | - | `check_table_exists()`, `get_table_columns()`, `sync_table_data()` | Support two-DB operations |
+| **Data Flow** | One-way (DB→Memory) | Bidirectional (Source→Memory→Target) | Data synchronization |
+| **Transactions** | None | Per-batch commits | Ensure data persistence |
+| **Memory Usage** | Minimal | batch_size × row_size | Hold data during transfer |
+| **Results** | Simple (date) | Complex (before/after/count) | Audit trail |
+| **Configuration** | Hardcoded | CLI arguments | Flexibility |
+| **Error Handling** | Basic | Comprehensive | More failure modes |
+| **Complexity** | Low | Medium-High | More moving parts |
+
+This transformation demonstrates how a simple monitoring tool can evolve into a robust data synchronization system while maintaining the core async/multiprocessing architecture.
+
+MAIN PROCESS:
+├─ T0:  Parse command-line arguments
+│       batch_size=5000, workers=4
+├─ T1:  Connect to DB1 (synchronous)
+├─ T2:  Query ALL_TAB_COLS → Get table list
+│       Example: ['HR.EMPLOYEES', 'HR.DEPARTMENTS', 'HR.JOBS']
+├─ T3:  Close DB1 connection
+├─ T4:  Create Manager, Queue, SharedDict
+├─ T5:  Populate Queue with 3 tables
+├─ T6:  Spawn Worker 1, 2, 3, 4 with batch_size parameter
+└─ T7:  Wait for all workers (join)
+
+WORKER 1:
+├─ T8:   Create event loop
+├─ T9:   Connect to DB1 (async) - SOURCE
+├─ T10:  Connect to DB2 (async) - TARGET
+├─ T11:  Pull batch from queue → ['HR.EMPLOYEES']
+│
+├─ T12:  ── Process HR.EMPLOYEES ──
+│   ├─ T12.1: Check target existence
+│   │         Query DB2: SELECT COUNT(*) FROM ALL_TAB_COLS 
+│   │                    WHERE OWNER='HR' AND TABLE_NAME='EMPLOYEES'
+│   │         Result: 1 (exists)
+│   │
+│   ├─ T12.2: Get max dates CONCURRENTLY (asyncio.gather)
+│   │   ├─ Task A → DB1: SELECT MAX(INSERT_DTM) FROM HR.EMPLOYEES
+│   │   │           Result: 2024-01-15 10:30:00
+│   │   └─ Task B → DB2: SELECT MAX(INSERT_DTM) FROM HR.EMPLOYEES
+│   │               Result: 2024-01-10 08:15:00
+│   │   Both complete in parallel → ~same time as one query
+│   │
+│   ├─ T12.3: Filter source
+│   │         2024-01-15 >= (now - 90 days)? YES → Continue
+│   │
+│   ├─ T12.4: Compare dates
+│   │         Source: 2024-01-15 > Target: 2024-01-10 → NEEDS SYNC
+│   │
+│   ├─ T12.5: Get column metadata
+│   │         Query DB1: SELECT COLUMN_NAME FROM ALL_TAB_COLS...
+│   │         Result: ['EMP_ID', 'NAME', 'DEPT', 'SALARY', 'INSERT_DTM']
+│   │
+│   ├─ T12.6: ── BEGIN DATA SYNC ──
+│   │   │
+│   │   ├─ Setup cursors
+│   │   │  Source cursor: SELECT EMP_ID, NAME, ... FROM HR.EMPLOYEES
+│   │   │                WHERE INSERT_DTM > '2024-01-10'
+│   │   │  Target cursor: Prepared for INSERT
+│   │   │
+│   │   ├─ BATCH 1 (rows 1-5000)
+│   │   │  ├─ Fetch from DB1: 5000 rows
+│   │   │  │  Data: [(1, 'Alice', 'Sales', 75000, '2024-01-11'), ...]
+│   │   │  │  Memory: ~5MB (1KB/row × 5000)
+│   │   │  ├─ Insert into DB2: executemany(5000 rows)
+│   │   │  └─ Commit to DB2
+│   │   │     Result: 5000 rows permanent in target
+│   │   │
+│   │   ├─ BATCH 2 (rows 5001-10000)
+│   │   │  ├─ Fetch from DB1: 5000 rows
+│   │   │  ├─ Insert into DB2: executemany(5000 rows)
+│   │   │  └─ Commit to DB2
+│   │   │     Log: "HR.EMPLOYEES: Synced 10000 rows so far..."
+│   │   │
+│   │   ├─ BATCH 3 (rows 10001-11547) - FINAL BATCH
+│   │   │  ├─ Fetch from DB1: 1547 rows
+│   │   │  ├─ Insert into DB2: executemany(1547 rows)
+│   │   │  └─ Commit to DB2
+│   │   │     Total: 11,547 rows synced
+│   │   │
+│   │   ├─ BATCH 4 (attempt)
+│   │   │  └─ Fetch from DB1: 0 rows → Exit loop
+│   │   │
+│   │   └─ Close cursors
+│   │
+│   └─ T12.7: Store result
+│             shared_dict['HR.EMPLOYEES'] = {
+│                 'source_max': 2024-01-15 10:30:00,
+│                 'target_max_before': 2024-01-10 08:15:00,
+│                 'rows_synced': 11547
+│             }
+│
+├─ T13:  Pull batch from queue → empty
+├─ T14:  Close DB1 connection
+├─ T15:  Close DB2 connection
+└─ T16:  Exit
+
+WORKER 2:
+├─ T8:   Create event loop
+├─ T9:   Connect to DB1 (async)
+├─ T10:  Connect to DB2 (async)
+├─ T11:  Pull batch from queue → ['HR.DEPARTMENTS']
+│
+├─ T12:  ── Process HR.DEPARTMENTS ──
+│   ├─ T12.1: Check target existence → EXISTS
+│   ├─ T12.2: Get max dates concurrently
+│   │         DB1: 2023-10-01, DB2: 2023-10-01
+│   ├─ T12.3: Filter source
+│   │         2023-10-01 < (now - 90 days) → SKIP (too old)
+│   └─ T12.4: No sync performed
+│
+├─ T13:  Pull batch from queue → empty
+├─ T14:  Close DB1 connection
+├─ T15:  Close DB2 connection
+└─ T16:  Exit
+
+WORKER 3:
+├─ Similar process for HR.JOBS...
+
+WORKER 4:
+├─ T8-T10: Setup connections
+├─ T11:    Pull from queue → empty (all tables taken by other workers)
+├─ T12:    Close connections
+└─ T13:    Exit (no work done)
+
+MAIN PROCESS (continued):
+├─ T17: All workers finished
+├─ T18: Print detailed results
+│       Output:
+│       ┌─────────────────────────────────────────────────────────
+│       │ Table: HR.EMPLOYEES
+│       │   Source max INSERT_DTM: 2024-01-15 10:30:00
+│       │   Target max INSERT_DTM (before): 2024-01-10 08:15:00
+│       │   Rows synchronized: 11547
+│       │
+│       │ SUMMARY: 1 tables synced, 11547 total rows copied
+│       └─────────────────────────────────────────────────────────
+└─ T19: Exit
+
+Total Time: ~30-120 seconds (depends on data volume)
+Operations: 
+  - 3 table existence checks
+  - 6 MAX queries (3 tables × 2 databases)
+  - 1 column metadata query
+  - 3 batch cycles (1547 rows ÷ 5000 batch size)
+  - 3 commits
+Network: Significant (11,547 rows transferred)
+  - 
+## Part 4
+## Detailed Explanation of Two-Database Synchronization Changes (Continued)
+
+### 13. EXECUTION FLOW COMPARISON: SINGLE vs DUAL DATABASE
+
+Let's trace the complete execution flow for both versions to understand the transformation at a granular level.
+
+#### Original Single-Database Flow:
+
+```
+MAIN PROCESS:
+├─ T0: Connect to DB1 (synchronous)
+├─ T1: Query ALL_TAB_COLS → Get table list
+│      Example: ['HR.EMPLOYEES', 'HR.DEPARTMENTS', 'HR.JOBS']
+├─ T2: Close DB1 connection
+├─ T3: Create Manager, Queue, SharedDict
+├─ T4: Populate Queue with 3 tables
+├─ T5: Spawn Worker 1, 2, 3, 4
+└─ T6: Wait for all workers (join)
+
+WORKER 1:
+├─ T7:  Create event loop
+├─ T8:  Connect to DB1 (async)
+├─ T9:  Pull batch from queue → ['HR.EMPLOYEES']
+├─ T10: Query: SELECT MAX(INSERT_DTM) FROM HR.EMPLOYEES
+│       Result: 2024-01-15 10:30:00
+├─ T11: Compare: 2024-01-15 >= (now - 90 days)? YES
+├─ T12: Store in shared_dict: {'HR.EMPLOYEES': 2024-01-15 10:30:00}
+├─ T13: Pull batch from queue → empty
+├─ T14: Close DB1 connection
+└─ T15: Exit
+
+WORKER 2:
+├─ T7:  Create event loop
+├─ T8:  Connect to DB1 (async)
+├─ T9:  Pull batch from queue → ['HR.DEPARTMENTS']
+├─ T10: Query: SELECT MAX(INSERT_DTM) FROM HR.DEPARTMENTS
+│       Result: 2023-10-01 08:00:00
+├─ T11: Compare: 2023-10-01 >= (now - 90 days)? NO
+├─ T12: Discard (don't store)
+├─ T13: Pull batch from queue → empty
+├─ T14: Close DB1 connection
+└─ T15: Exit
+
+WORKER 3 & 4:
+└─ Similar pattern for HR.JOBS and any remaining tables
+
+MAIN PROCESS (continued):
+├─ T16: All workers finished
+├─ T17: Print shared_dict contents
+│       Output: "HR.EMPLOYEES: 2024-01-15 10:30:00"
+└─ T18: Exit
+
+Total Time: ~2-5 seconds for 3 small tables
+Operations: 3 SELECT queries total
+Network: Minimal (just metadata)
+```
+
+#### Modified Dual-Database Flow:
+
+```
+MAIN PROCESS:
+├─ T0:  Parse command-line arguments
+│       batch_size=5000, workers=4
+├─ T1:  Connect to DB1 (synchronous)
+├─ T2:  Query ALL_TAB_COLS → Get table list
+│       Example: ['HR.EMPLOYEES', 'HR.DEPARTMENTS', 'HR.JOBS']
+├─ T3:  Close DB1 connection
+├─ T4:  Create Manager, Queue, SharedDict
+├─ T5:  Populate Queue with 3 tables
+├─ T6:  Spawn Worker 1, 2, 3, 4 with batch_size parameter
+└─ T7:  Wait for all workers (join)
+
+WORKER 1:
+├─ T8:   Create event loop
+├─ T9:   Connect to DB1 (async) - SOURCE
+├─ T10:  Connect to DB2 (async) - TARGET
+├─ T11:  Pull batch from queue → ['HR.EMPLOYEES']
+│
+├─ T12:  ── Process HR.EMPLOYEES ──
+│   ├─ T12.1: Check target existence
+│   │         Query DB2: SELECT COUNT(*) FROM ALL_TAB_COLS 
+│   │                    WHERE OWNER='HR' AND TABLE_NAME='EMPLOYEES'
+│   │         Result: 1 (exists)
+│   │
+│   ├─ T12.2: Get max dates CONCURRENTLY (asyncio.gather)
+│   │   ├─ Task A → DB1: SELECT MAX(INSERT_DTM) FROM HR.EMPLOYEES
+│   │   │           Result: 2024-01-15 10:30:00
+│   │   └─ Task B → DB2: SELECT MAX(INSERT_DTM) FROM HR.EMPLOYEES
+│   │               Result: 2024-01-10 08:15:00
+│   │   Both complete in parallel → ~same time as one query
+│   │
+│   ├─ T12.3: Filter source
+│   │         2024-01-15 >= (now - 90 days)? YES → Continue
+│   │
+│   ├─ T12.4: Compare dates
+│   │         Source: 2024-01-15 > Target: 2024-01-10 → NEEDS SYNC
+│   │
+│   ├─ T12.5: Get column metadata
+│   │         Query DB1: SELECT COLUMN_NAME FROM ALL_TAB_COLS...
+│   │         Result: ['EMP_ID', 'NAME', 'DEPT', 'SALARY', 'INSERT_DTM']
+│   │
+│   ├─ T12.6: ── BEGIN DATA SYNC ──
+│   │   │
+│   │   ├─ Setup cursors
+│   │   │  Source cursor: SELECT EMP_ID, NAME, ... FROM HR.EMPLOYEES
+│   │   │                WHERE INSERT_DTM > '2024-01-10'
+│   │   │  Target cursor: Prepared for INSERT
+│   │   │
+│   │   ├─ BATCH 1 (rows 1-5000)
+│   │   │  ├─ Fetch from DB1: 5000 rows
+│   │   │  │  Data: [(1, 'Alice', 'Sales', 75000, '2024-01-11'), ...]
+│   │   │  │  Memory: ~5MB (1KB/row × 5000)
+│   │   │  ├─ Insert into DB2: executemany(5000 rows)
+│   │   │  └─ Commit to DB2
+│   │   │     Result: 5000 rows permanent in target
+│   │   │
+│   │   ├─ BATCH 2 (rows 5001-10000)
+│   │   │  ├─ Fetch from DB1: 5000 rows
+│   │   │  ├─ Insert into DB2: executemany(5000 rows)
+│   │   │  └─ Commit to DB2
+│   │   │     Log: "HR.EMPLOYEES: Synced 10000 rows so far..."
+│   │   │
+│   │   ├─ BATCH 3 (rows 10001-11547) - FINAL BATCH
+│   │   │  ├─ Fetch from DB1: 1547 rows
+│   │   │  ├─ Insert into DB2: executemany(1547 rows)
+│   │   │  └─ Commit to DB2
+│   │   │     Total: 11,547 rows synced
+│   │   │
+│   │   ├─ BATCH 4 (attempt)
+│   │   │  └─ Fetch from DB1: 0 rows → Exit loop
+│   │   │
+│   │   └─ Close cursors
+│   │
+│   └─ T12.7: Store result
+│             shared_dict['HR.EMPLOYEES'] = {
+│                 'source_max': 2024-01-15 10:30:00,
+│                 'target_max_before': 2024-01-10 08:15:00,
+│                 'rows_synced': 11547
+│             }
+│
+├─ T13:  Pull batch from queue → empty
+├─ T14:  Close DB1 connection
+├─ T15:  Close DB2 connection
+└─ T16:  Exit
+
+WORKER 2:
+├─ T8:   Create event loop
+├─ T9:   Connect to DB1 (async)
+├─ T10:  Connect to DB2 (async)
+├─ T11:  Pull batch from queue → ['HR.DEPARTMENTS']
+│
+├─ T12:  ── Process HR.DEPARTMENTS ──
+│   ├─ T12.1: Check target existence → EXISTS
+│   ├─ T12.2: Get max dates concurrently
+│   │         DB1: 2023-10-01, DB2: 2023-10-01
+│   ├─ T12.3: Filter source
+│   │         2023-10-01 < (now - 90 days) → SKIP (too old)
+│   └─ T12.4: No sync performed
+│
+├─ T13:  Pull batch from queue → empty
+├─ T14:  Close DB1 connection
+├─ T15:  Close DB2 connection
+└─ T16:  Exit
+
+WORKER 3:
+├─ Similar process for HR.JOBS...
+
+WORKER 4:
+├─ T8-T10: Setup connections
+├─ T11:    Pull from queue → empty (all tables taken by other workers)
+├─ T12:    Close connections
+└─ T13:    Exit (no work done)
+
+MAIN PROCESS (continued):
+├─ T17: All workers finished
+├─ T18: Print detailed results
+│       Output:
+│       ┌─────────────────────────────────────────────────────────
+│       │ Table: HR.EMPLOYEES
+│       │   Source max INSERT_DTM: 2024-01-15 10:30:00
+│       │   Target max INSERT_DTM (before): 2024-01-10 08:15:00
+│       │   Rows synchronized: 11547
+│       │
+│       │ SUMMARY: 1 tables synced, 11547 total rows copied
+│       └─────────────────────────────────────────────────────────
+└─ T19: Exit
+
+Total Time: ~30-120 seconds (depends on data volume)
+Operations: 
+  - 3 table existence checks
+  - 6 MAX queries (3 tables × 2 databases)
+  - 1 column metadata query
+  - 3 batch cycles (1547 rows ÷ 5000 batch size)
+  - 3 commits
+Network: Significant (11,547 rows transferred)
+```
+
+#### Key Timing Differences:
+
+**Original:** 
+- Most time: Waiting for MAX queries (sequential)
+- Minimal: No data transfer
+- **Total: ~2-5 seconds**
+
+**Modified:**
+- Most time: Data transfer (11,547 rows)
+- Significant: Multiple query types
+- **Total: ~30-120 seconds** (depends on network and data volume)
+
+#### Parallelism Analysis:
+
+**Within a Single Table (asyncio):**
+```
+Without gather:
+├─ Query DB1 MAX: 0.5s
+└─ Query DB2 MAX: 0.5s
+   Total: 1.0s (sequential)
+
+With gather:
+├─ Query DB1 MAX: 0.5s ┐
+└─ Query DB2 MAX: 0.5s ┘ → Both run concurrently
+   Total: 0.5s (parallel)
+```
+
+**Across Tables (multiprocessing):**
+```
+Single worker:
+├─ Process EMPLOYEES: 60s
+├─ Process DEPARTMENTS: 20s
+└─ Process JOBS: 30s
+   Total: 110s (sequential)
+
+Four workers:
+├─ Worker 1: EMPLOYEES (60s)
+├─ Worker 2: DEPARTMENTS (20s) ┐
+└─ Worker 3: JOBS (30s)        ┘ → Run concurrently
+   Total: 60s (longest table)
+```
+
+**Combined Speedup:**
+- Sequential (no parallelism): ~111s
+- Asyncio only (single process): ~110s (minimal gain)
+- Multiprocessing only: ~60s (2× speedup)
+- **Both combined: ~60s with better resource utilization**
+
+---
+
+### 14. EDGE CASES AND CORNER CASES
+
+#### Edge Case 1: Empty Tables
+
+**Scenario:** Source table has 0 rows
+
+```python
+## In sync_table_data()
+await source_cursor.execute(fetch_query, cutoff_date=cutoff_date)
+rows_batch = await source_cursor.fetchmany(batch_size)
+
+if not rows_batch:
+    # First batch is empty → no data to sync
+    logging.info(f"{table}: No new records to sync")
+    return 0
+```
+
+**Result:** Gracefully handles empty tables, logs appropriately, no errors
+
+---
+
+#### Edge Case 2: Identical Max Dates
+
+**Scenario:** Source and target both have `max(INSERT_DTM) = 2024-01-15`
+
+```python
+elif target_max_dtm < source_max_dtm:
+    needs_sync = True
+else:
+    # This branch: target_max_dtm >= source_max_dtm
+    logging.info(f"{table}: Target is up-to-date")
+    needs_sync = False
+```
+
+**Result:** No sync performed (correct - no new data)
+
+**Potential Issue:** What if there's a new row with same timestamp?
+```
+Source: [..., (100, 'Alice', '2024-01-15 10:30:00')]
+Target: [..., (99, 'Zoe', '2024-01-15 10:30:00')]
+
+Row 100 exists in source but not target, but both have same max timestamp
+```
+
+**Current Behavior:** Row 100 won't be synced (misses it)
+
+**Solution:**
+```python
+## Use >= instead of > to include matching timestamps
+fetch_query = f"""
+SELECT {column_list}
+FROM {table}
+WHERE INSERT_DTM >= :cutoff_date  -- Changed from >
+ORDER BY INSERT_DTM
+"""
+```
+
+**Trade-off:** May sync some duplicate rows if they have identical timestamps
+
+**Better Solution:** Use composite key
+```python
+## Track last synced (INSERT_DTM, PRIMARY_KEY)
+WHERE INSERT_DTM > :cutoff_date 
+   OR (INSERT_DTM = :cutoff_date AND PRIMARY_KEY > :last_pk)
+```
+
+---
+
+#### Edge Case 3: Table Exists in Target but Empty
+
+**Scenario:** Target table created but has 0 rows
+
+```python
+target_max_dtm = await fetch_max_insert_dtm(target_conn, table)
+## Returns: None (no rows)
+
+if target_max_dtm is None:
+    logging.info(f"{table}: Target table is empty, will sync data")
+    needs_sync = True
+    cutoff_date = datetime.now() - timedelta(days=90)
+```
+
+**Result:** Syncs last 90 days from source (correct initial population)
+
+---
+
+#### Edge Case 4: Table Dropped from Target During Sync
+
+**Scenario:** Table exists at check time, but gets dropped before sync
+
+```python
+## T1: Check existence
+target_exists = await check_table_exists(...)  # Returns True
+
+## T2: DBA drops table in target
+## DROP TABLE HR.EMPLOYEES;
+
+## T3: Try to sync
+await target_cursor.executemany(insert_query, rows_batch)
+## Raises: ORA-00942: table or view does not exist
+```
+
+**Current Handling:**
+```python
+except oracledb.Error as e:
+    logging.error(f"Error syncing data for {table}: {e}")
+    await target_conn.rollback()
+    return 0
+```
+
+**Result:** Error logged, returns 0, moves to next table
+
+**Enhancement:**
+```python
+except oracledb.Error as e:
+    if 'ORA-00942' in str(e):
+        logging.error(f"{table}: Table no longer exists in target")
+    else:
+        logging.error(f"Error syncing {table}: {e}")
+    await target_conn.rollback()
+    return 0
+```
+
+---
+
+#### Edge Case 5: Source Table is Very Large
+
+**Scenario:** Table has 100 million rows, sync would take hours
+
+**Current Behavior:** Will process all 100M rows (might be undesirable)
+
+**Detection Strategy:**
+```python
+async def estimate_sync_size(source_conn, table, cutoff_date):
+    """Estimate how many rows will be synced."""
+    async with source_conn.cursor() as cursor:
+        await cursor.execute(
+            f"SELECT COUNT(*) FROM {table} WHERE INSERT_DTM > :cutoff_date",
+            cutoff_date=cutoff_date
+        )
+        result = await cursor.fetchone()
+        return result[0] if result else 0
+
+## In process_single_table():
+estimated_rows = await estimate_sync_size(source_conn, table, cutoff_date)
+if estimated_rows > 10_000_000:  # 10 million threshold
+    logging.warning(f"{table}: {estimated_rows} rows to sync - skipping (too large)")
+    return
+```
+
+**Alternative:** Batch by date ranges
+```python
+## Instead of syncing all at once, sync day-by-day
+current_date = cutoff_date
+while current_date < source_max_dtm:
+    next_date = current_date + timedelta(days=1)
+    # Sync only records from current_date to next_date
+    await sync_date_range(source_conn, target_conn, table, current_date, next_date)
+    current_date = next_date
+```
+
+---
+
+#### Edge Case 6: Schema Mismatch Between Databases
+
+**Scenario:** Tables have different columns
+
+```
+Source: EMP_ID, NAME, DEPARTMENT, SALARY, INSERT_DTM
+Target: EMP_ID, NAME, DEPT_CODE, INSERT_DTM  (missing SALARY, different DEPARTMENT)
+```
+
+**Current Behavior:** Gets columns from source only
+```python
+columns = await get_table_columns(source_conn, owner, table_name)
+## Returns: ['EMP_ID', 'NAME', 'DEPARTMENT', 'SALARY', 'INSERT_DTM']
+
+insert_query = f"INSERT INTO {table} ({column_list}) VALUES (...)"
+## Tries: INSERT INTO HR.EMPLOYEES (EMP_ID, NAME, DEPARTMENT, SALARY, INSERT_DTM) VALUES (...)
+## Error: ORA-00904: "DEPARTMENT": invalid identifier
+```
+
+**Enhancement:** Compare schemas
+```python
+source_cols = await get_table_columns(source_conn, owner, table_name)
+target_cols = await get_table_columns(target_conn, owner, table_name)
+
+## Find common columns
+common_cols = set(source_cols) & set(target_cols)
+if not common_cols:
+    logging.error(f"{table}: No common columns between source and target")
+    return 0
+
+if set(source_cols) != set(target_cols):
+    logging.warning(f"{table}: Schema mismatch, syncing only common columns: {common_cols}")
+    columns = [col for col in source_cols if col in common_cols]
+else:
+    columns = source_cols
+```
+
+---
+
+#### Edge Case 7: Network Interruption During Large Batch
+
+**Scenario:** Network fails while transferring 5000-row batch
+
+```python
+## Batch 5 in progress
+rows_batch = await source_cursor.fetchmany(5000)  # Succeeds
+await target_cursor.executemany(insert_query, rows_batch)  # Network fails here
+## Raises: oracledb.Error: DPI-1080: connection was closed by ORA-03113
+```
+
+**Current Handling:**
+```python
+except oracledb.Error as e:
+    logging.error(f"Error syncing data for {table}: {e}")
+    await target_conn.rollback()  # May fail if connection dead
+    return 0  # Returns 0, but actually synced batches 1-4
+```
+
+**Issue:** Function returns 0, but batches 1-4 are actually committed
+
+**Better Tracking:**
+```python
+total_rows_inserted = 0
+
+try:
+    while True:
+        rows_batch = await source_cursor.fetchmany(batch_size)
+        if not rows_batch:
+            break
+        
+        await target_cursor.executemany(insert_query, rows_batch)
+        await target_conn.commit()
+        
+        total_rows_inserted += len(rows_batch)  # Track BEFORE next batch
+        
+except oracledb.Error as e:
+    logging.error(f"Error after inserting {total_rows_inserted} rows: {e}")
+    try:
+        await target_conn.rollback()
+    except:
+        pass
+    return total_rows_inserted  # Return what actually succeeded
+```
+
+---
+
+#### Edge Case 8: Time Zone Differences
+
+**Scenario:** Source and target databases in different time zones
+
+```
+Source DB (UTC):    2024-01-15 10:30:00
+Target DB (PST):    2024-01-15 02:30:00 (same moment, different representation)
+```
+
+**Current Behavior:** Python `datetime` objects are timezone-naive
+```python
+source_max_dtm = result[0]  # datetime(2024, 1, 15, 10, 30, 0) - no tzinfo
+target_max_dtm = result[0]  # datetime(2024, 1, 15, 2, 30, 0) - no tzinfo
+
+## Comparison:
+target_max_dtm < source_max_dtm  # 02:30 < 10:30 → True (but wrong!)
+```
+
+**Issue:** Interprets as target being 8 hours behind when it's actually in sync
+
+**Solution:** Normalize to UTC
+```python
+from datetime import timezone
+
+async def fetch_max_insert_dtm_utc(async_conn, table):
+    async with async_conn.cursor() as cursor:
+        await cursor.execute(
+            f"SELECT MAX(INSERT_DTM) AT TIME ZONE 'UTC' FROM {table}"
+        )
+        result = await cursor.fetchone()
+        if result and result[0]:
+            # Ensure UTC timezone aware
+            dt = result[0]
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt
+        return None
+```
+
+---
+
+#### Edge Case 9: Concurrent Inserts to Target
+
+**Scenario:** Another process is also inserting into target table
+
+```
+T1: Our sync queries: SELECT MAX(INSERT_DTM) → 2024-01-10
+T2: Other process inserts: INSERT ... VALUES (..., '2024-01-12')
+T3: Our sync inserts: INSERT ... VALUES (..., '2024-01-11')
+```
+
+**Result:** Target now has interleaved data (fine, but max is out of order)
+
+**Is This a Problem?**
+- Usually NO: Data integrity maintained
+- Could be YES if you're tracking "last synced" timestamp
+
+**Mitigation:** Use exclusive lock during sync
+```python
+## Before sync
+await target_cursor.execute(f"LOCK TABLE {table} IN EXCLUSIVE MODE NOWAIT")
+
+## Perform sync
+...
+
+## Lock released on commit
+await target_conn.commit()
+```
+
+**Trade-off:** Blocks other operations on target table during sync
+
+---
+
+#### Edge Case 10: Circular Dependencies Between Tables
+
+**Scenario:** Foreign key relationships
+
+```sql
+-- Table A has FK to Table B
+-- Table B has FK to Table A (circular)
+
+CREATE TABLE A (id NUMBER PRIMARY KEY, b_id REFERENCES B(id), insert_dtm DATE);
+CREATE TABLE B (id NUMBER PRIMARY KEY, a_id REFERENCES A(id), insert_dtm DATE);
+```
+
+**Problem:** Can't insert into A without B existing, can't insert into B without A
+
+**Current Behavior:** One will fail with foreign key violation
+
+**Solutions:**
+
+1. **Disable constraints during sync:**
+```python
+await target_cursor.execute(f"ALTER TABLE {table} DISABLE CONSTRAINT ALL")
+## Perform sync
+await target_cursor.execute(f"ALTER TABLE {table} ENABLE CONSTRAINT ALL")
+```
+
+2. **Sync in dependency order:**
+```python
+def get_table_dependencies(conn):
+    """Query foreign keys to determine dependency order."""
+    # Complex query to analyze FK relationships
+    # Return tables in topologically sorted order
+    pass
+
+## In main():
+tables = get_tables_with_insert_dtm(conn, TARGET_OWNER)
+sorted_tables = get_table_dependencies(conn)  # Dependency order
+```
+
+3. **Use DEFERRABLE constraints:**
+```sql
+-- At table creation
+CREATE TABLE A (
+    id NUMBER PRIMARY KEY,
+    b_id NUMBER,
+    CONSTRAINT fk_a_b FOREIGN KEY (b_id) REFERENCES B(id) DEFERRABLE INITIALLY DEFERRED
+);
+```
+
+```python
+## In sync
+await target_conn.execute("SET CONSTRAINTS ALL DEFERRED")
+## Perform all syncs
+await target_conn.commit()  # Constraints checked here
+```
+
+---
+
+### 15. PERFORMANCE OPTIMIZATION STRATEGIES
+
+#### Optimization 1: Connection Pooling
+
+**Current:** Each worker creates 2 connections
+**Problem:** Connection creation overhead (~100-500ms per connection)
+
+**Solution:** Use async connection pools
+```python
+## At module level (before worker function)
+source_pool = None
+target_pool = None
+
+async def init_pools():
+    global source_pool, target_pool
+    source_pool = await oracledb.create_pool_async(
+        user=DB1_USERNAME,
+        password=DB1_PASSWORD,
+        dsn=DB1_DSN,
+        min=4,  # Minimum connections
+        max=10,  # Maximum connections
+        increment=1
+    )
+    target_pool = await oracledb.create_pool_async(
+        user=DB2_USERNAME,
+        password=DB2_PASSWORD,
+        dsn=DB2_DSN,
+        min=4,
+        max=10,
+        increment=1
+    )
+
+def worker(queue, shared_dict, batch_size):
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    
+    # Initialize pools (once, shared by all workers)
+    if source_pool is None:
+        loop.run_until_complete(init_pools())
+    
+    # Acquire connections from pool
+    source_conn = loop.run_until_complete(source_pool.acquire())
+    target_conn = loop.run_until_complete(target_pool.acquire())
+    
+    # ... process tables ...
+    
+    # Release back to pool (not close)
+    loop.run_until_complete(source_pool.release(source_conn))
+    loop.run_until_complete(target_pool.release(target_conn))
+```
+
+**Benefits:**
+- Reuses connections (faster)
+- Handles connection failures (auto-reconnect)
+- Connection health checks
+
+---
+
+#### Optimization 2: Parallel Column Metadata Fetching
+
+**Current:** Fetches columns sequentially for each table
+```python
+columns = await get_table_columns(source_conn, owner, table_name)
+## Takes ~50ms per table
+```
+
+**Problem:** For 100 tables, that's 5 seconds just for metadata
+
+**Solution:** Fetch all at once in main process
+```python
+def get_all_table_columns(conn, tables):
+    """Fetch columns for all tables in one query."""
+    cursor = conn.cursor()
+    
+    # Build IN clause with all table names
+    table_names = [t.split('.')[1] for t in tables]
+    placeholders = ','.join([f":t{i}" for i in range(len(table_names))])
+    
+    query = f"""
+    SELECT TABLE_NAME, COLUMN_NAME, COLUMN_ID
+    FROM ALL_TAB_COLS
+    WHERE OWNER = :owner
+      AND TABLE_NAME IN ({placeholders})
+    ORDER BY TABLE_NAME, COLUMN_ID
+    """
+    
+    params = {'owner': tables[0].split('.')[0]}
+    for i, tname in enumerate(table_names):
+        params[f't{i}'] = tname
+    
+    cursor.execute(query, **params)
+    
+    # Organize by table
+    columns_by_table = {}
+    for table_name, column_name, column_id in cursor.fetchall():
+        if table_name not in columns_by_table:
+            columns_by_table[table_name] = []
+        columns_by_table[table_name].append(column_name)
+    
+    cursor.close()
+    return columns_by_table
+
+## In main():
+with oracledb.connect(...) as conn:
+    tables = get_tables_with_insert_dtm(conn, TARGET_OWNER)
+    all_columns = get_all_table_columns(conn, tables)  # One query
+
+## Pass to workers via shared dict
+manager = multiprocessing.Manager()
+shared_columns = manager.dict(all_columns)
+
+## In worker:
+columns = shared_columns.get(table_name)
+```
+
+**Speedup:** 100 queries → 1 query (100× faster for metadata)
+
+---
+
+#### Optimization 3: Bulk Binding for Large Batches
+
+**Current:** Uses default binding
+```python
+await target_cursor.executemany(insert_query, rows_batch)
+```
+
+**Enhancement:** Use `setinputsizes()` for better performance
+```python
+## Prepare type information
+column_types = [oracledb.NUMBER, oracledb.STRING, oracledb.STRING, 
+                oracledb.NUMBER, oracledb.TIMESTAMP]
+
+target_cursor.setinputsizes(*column_types)
+await target_cursor.executemany(insert_query, rows_batch)
+```
+
+**Why?** Oracle can optimize memory allocation when it knows types upfront
+
+**Even Better:** Direct path insert (bypasses redo logs)
+```python
+## Note: May not be available in all oracledb versions
+target_cursor.arraysize = batch_size
+await target_cursor.executemany(insert_query, rows_batch)
+```
+
+---
+
+#### Optimization 4: Compress Data in Transit
+
+**For wide tables with text columns:**
+```python
+import pickle
+import zlib
+
+## Compress batch before sending
+compressed = zlib.compress(pickle.dumps(rows_batch))
+## Send compressed data
+## Decompress on other side
+rows_batch = pickle.loads(zlib.decompress(compressed))
+```
+
+**Note:** This is hypothetical - actual implementation would need custom protocol
+
+**Realistic Approach:** Use Oracle's network compression
+```python
+## In connection string
+dsn = f"(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=...)(PORT=1521))"
+      f"(CONNECT_DATA=(SERVICE_NAME=...))"
+      f"(COMPRESSION=ON))"
+```
+
+---
+
+#### Optimization 5: Partition Large Tables
+
+**For very large tables, process in parallel by partition:**
+```python
+async def sync_table_partitioned(source_conn, target_conn, table, partitions):
+    """
+    Sync a table in parallel across multiple partitions.
+    
+    partitions: List of (start_id, end_id) ranges
+    Example: [(1, 1000000), (1000001, 2000000), ...]
+    """
+    tasks = []
+    for start_id, end_id in partitions:
+        task = sync_partition(source_conn, target_conn, table, start_id, end_id)
+        tasks.append(task)
+    
+    results = await asyncio.gather(*tasks)
+    return sum(results)
+
+async def sync_partition(source_conn, target_conn, table, start_id, end_id):
+    """Sync a specific ID range."""
+    fetch_query = f"""
+    SELECT * FROM {table}
+    WHERE id BETWEEN :start_id AND :end_id
+      AND INSERT_DTM > :cutoff_date
+    """
+    # ... similar to sync_table_data but with ID range filter
+```
+
+**Use Case:** Table with 100M rows
+- Sequential: 100M rows in one stream (~hours)
+- Partitioned (10 ranges): 10 parallel streams of 10M rows (~10× faster)
+
+---
+
+### 16. MONITORING AND OBSERVABILITY
+
+#### Adding Metrics Collection
+
+```python
+import time
+from dataclasses import dataclass
+from typing import Dict, List
+
+@dataclass
+class SyncMetrics:
+    """Metrics for a single table sync operation."""
+    table_name: str
+    start_time: float
+    end_time: float
+    rows_synced: int
+    batches_processed: int
+    errors: List[str]
+    
+    @property
+    def duration(self) -> float:
+        return self.end_time - self.start_time
+    
+    @property
+    def rows_per_second(self) -> float:
+        if self.duration == 0:
+            return 0
+        return self.rows_synced / self.duration
+
+## Enhanced sync_table_data with metrics:
+async def sync_table_data_with_metrics(
+    source_conn, target_conn, table, source_max_dtm, target_max_dtm, batch_size
+) -> SyncMetrics:
+    """Sync table and return detailed metrics."""
+    
+    metrics = SyncMetrics(
+        table_name=table,
+        start_time=time.time(),
+        end_time=0,
+        rows_synced=0,
+        batches_processed=0,
+        errors=[]
+    )
+    
+    try:
+        # ... existing sync logic ...
+        while True:
+            rows_batch = await source_cursor.fetchmany(batch_size)
+            if not rows_batch:
+                break
+            
+            await target_cursor.executemany(insert_query, rows_batch)
+            await target_conn.commit()
+            
+            metrics.rows_synced += len(rows_batch)
+            metrics.batches_processed += 1
+            
+    except Exception as e:
+        metrics.errors.append(str(e))
+    finally:
+        metrics.end_time = time.time()
+    
+    return metrics
+
+## Aggregate metrics across all tables:
+def print_metrics_summary(all_metrics: List[SyncMetrics]):
+    """Print comprehensive metrics summary."""
+    total_rows = sum(m.rows_synced for m in all_metrics)
+    total_time = sum(m.duration for m in all_metrics)
+    total_batches = sum(m.batches_processed for m in all_metrics)
+    
+    print("\n" + "="*80)
+    print("PERFORMANCE METRICS")
+    print("="*80)
+    print(f"Total tables synced: {len(all_metrics)}")
+    print(f"Total rows synced: {total_rows:,}")
+    print(f"Total batches: {total_batches:,}")
+    print(f"Total time: {total_time:.2f} seconds")
+    print(f"Average rate: {total_rows/total_time:.0f} rows/second")
+    print()
+    
+    print("Per-table breakdown:")
+    print(f"{'Table':<30} {'Rows':>10} {'Time (s)':>10} {'Rate (r/s)':>12}")
+    print("-"*80)
+    for m in sorted(all_metrics, key=lambda x: x.duration, reverse=True):
+        print(f"{m.table_name:<30} {m.rows_synced:>10,} {m.duration:>10.2f} {m.rows_per_second:>12.0f}")
+    
+    if any(m.errors for m in all_metrics):
+        print("\nErrors:")
+        for m in all_metrics:
+            if m.errors:
+                print(f"{m.table_name}: {', '.join(m.errors)}")
+```
+
+#### Integration with External Monitoring Systems
+
+**Prometheus Metrics:**
+```python
+from prometheus_client import Counter, Histogram, Gauge, start_http_server
+
+## Define metrics
+sync_rows_total = Counter('db_sync_rows_total', 'Total rows synced', ['table'])
+sync_duration_seconds = Histogram('db_sync_duration_seconds', 'Sync duration', ['table'])
+sync_errors_total = Counter('db_sync_errors_total', 'Total sync errors', ['table'])
+sync_in_progress = Gauge('db_sync_in_progress', 'Syncs currently in progress')
+
+## In sync_table_data:
+sync_in_progress.inc()
+start_time = time.time()
+
+try:
+    # ... sync logic ...
+    sync_rows_total.labels(table=table).inc(total_rows_inserted)
+finally:
+    duration = time.time() - start_time
+    sync_duration_seconds.labels(table=table).observe(duration)
+    sync_in_progress.dec()
+
+## Start metrics server
+## start_http_server(8000)  # Metrics available at http://localhost:8000/metrics
+```
+
+**CloudWatch/DataDog:**
+```python
+import boto3
+
+cloudwatch = boto3.client('cloudwatch')
+
+def publish_metrics(table, rows_synced, duration):
+    cloudwatch.put_metric_data(
+        Namespace='DatabaseSync',
+        MetricData=[
+            {
+                'MetricName': 'RowsSynced',
+                'Value': rows_synced,
+                'Unit': 'Count',
+                'Dimensions': [{'Name': 'Table', 'Value': table}]
+            },
+            {
+                'MetricName': 'SyncDuration',
+                'Value': duration,
+                'Unit': 'Seconds',
+                'Dimensions': [{'Name': 'Table', 'Value': table}]
+            }
+        ]
+    )
+```
+
+---
+
+### 17. TESTING STRATEGIES
+
+#### Unit Tests
+
+```python
+import unittest
+from unittest.mock import Mock, AsyncMock, patch
+import asyncio
+
+class TestSyncFunctions(unittest.TestCase):
+    
+    def setUp(self):
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+    
+    def tearDown(self):
+        self.loop.close()
+    
+    def test_check_table_exists_returns_true_when_exists(self):
+        """Test that check_table_exists returns True for existing table."""
+        # Mock connection and cursor
+        mock_conn = AsyncMock()
+        mock_cursor = AsyncMock()
+        mock_cursor.__aenter__.return_value = mock_cursor
+        mock_cursor.fetchone.return_value = (1,)  # COUNT(*) = 1
+        mock_conn.cursor.return_value = mock_cursor
+        
+        # Run test
+        result = self.loop.run_until_complete(
+            check_table_exists(mock_conn, 'HR', 'EMPLOYEES')
+        )
+        
+        # Assert
+        self.assertTrue(result)
+        mock_cursor.execute.assert_called_once()
+    
+    def test_check_table_exists_returns_false_when_not_exists(self):
+        """Test that check_table_exists returns False for non-existent table."""
+        mock_conn = AsyncMock()
+        mock_cursor = AsyncMock()
+        mock_cursor.__aenter__.return_value = mock_cursor
+        mock_cursor.fetchone.return_value = (0,)  # COUNT(*) = 0
+        mock_conn.cursor.return_value = mock_cursor
+        
+        result = self.loop.run_until_complete(
+            check_table_exists(mock_conn, 'HR', 'NONEXISTENT')
+        )
+        
+        self.assertFalse(result)
+    
+    def test_fetch_max_insert_dtm_returns_datetime(self):
+        """Test fetching max INSERT_DTM returns datetime object."""
+        mock_conn = AsyncMock()
+        mock_cursor = AsyncMock()
+        mock_cursor.__aenter__.return_value = mock_cursor
+        expected_date = datetime(2024, 1, 15, 10, 30, 0)
+        mock_cursor.fetchone.return_value = (expected_date,)
+        mock_conn.cursor.return_value = mock_cursor
+        
+        result = self.loop.run_until_complete(
+            fetch_max_insert_dtm(mock_conn, 'HR.EMPLOYEES')
+        )
+        
+        self.assertEqual(result, expected_date)
+    
+    def test_fetch_max_insert_dtm_returns_none_for_empty_table(self):
+        """Test fetching max INSERT_DTM from empty table returns None."""
+        mock_conn = AsyncMock()
+        mock_cursor = AsyncMock()
+        mock_cursor.__aenter__.return_value = mock_cursor
+        mock_cursor.fetchone.return_value = (None,)
+        mock_conn.cursor.return_value = mock_cursor
+        
+        result = self.loop.run_until_complete(
+            fetch_max_insert_dtm(mock_conn, 'HR.EMPLOYEES')
+        )
+        
+        self.assertIsNone(result)
+
+if __name__ == '__main__':
+    unittest.main()
+```
+
+#### Integration Tests
+
+```python
+class TestDatabaseSync(unittest.TestCase):
+    """Integration tests requiring actual test databases."""
+    
+    @classmethod
+    def setUpClass(cls):
+        """Set up test databases and tables."""
+        # Connect to test databases
+        cls.source_conn = oracledb.connect(user='test_user1', ...)
+        cls.target_conn = oracledb.connect(user='test_user2', ...)
+        
+        # Create test tables
+        with cls.source_conn.cursor() as cursor:
+            cursor.execute("""
+                CREATE TABLE test_sync (
+                    id NUMBER PRIMARY KEY,
+                    name VARCHAR2(100),
+                    insert_dtm DATE
+                )
+            """)
+            # Insert test data
+            cursor.execute("""
+                INSERT INTO test_sync VALUES (1, 'Alice', SYSDATE - 5)
+            """)
+            cursor.execute("""
+                INSERT INTO test_sync VALUES (2, 'Bob', SYSDATE - 1)
+            """)
+            cls.source_conn.commit()
+        
+        with cls.target_conn.cursor() as cursor:
+            cursor.execute("""
+                CREATE TABLE test_sync (
+                    id NUMBER PRIMARY KEY,
+                    name VARCHAR2(100),
+                    insert_dtm DATE
+                )
+            """)
+            cls.target_conn.commit()
+    
+    @classmethod
+    def tearDownClass(cls):
+        """Clean up test databases."""
+        with cls.source_conn.cursor() as cursor:
+            cursor.execute("DROP TABLE test_sync")
+        with cls.target_conn.cursor() as cursor:
+            cursor.execute("DROP TABLE test_sync")
+        cls.source_conn.close()
+        cls.target_conn.close()
+    
+    def test_full_sync_workflow(self):
+        """Test complete sync from empty target."""
+        loop = asyncio.new_event_loop()
+        
+        # Create async connections
+        source_async = loop.run_until_complete(
+            oracledb.connect_async(user='test_user1', ...)
+        )
+        target_async = loop.run_until_complete(
+            oracledb.connect_async(user='test_user2', ...)
+        )
+        
+        # Run sync
+        rows_synced = loop.run_until_complete(
+            sync_table_data(
+                source_async, target_async, 'TEST_USER.TEST_SYNC',
+                datetime.now(), None, 1000
+            )
+        )
+        
+        # Verify
+        self.assertEqual(rows_synced, 2)
+        
+        # Check target has data
+        with self.target_conn.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) FROM test_sync")
+            count = cursor.fetchone()[0]
+            self.assertEqual(count, 2)
+        
+        loop.run_until_complete(source_async.close())
+        loop.run_until_complete(target_async.close())
+        loop.close()
+```
+
+---
+
+This continued explanation covers additional critical aspects of the two-database synchronization system. Would you like me to continue with more topics such as security, deployment strategies, or disaster recovery scenarios?
+
+## Part 5
+Below is the complete modified code with all print statements replaced with logging, and multiprocessing-safe logging configured using `QueueHandler` and `QueueListener`:
+
+```python
+import multiprocessing
+import asyncio
+import oracledb
+from datetime import datetime, timedelta
+from typing import List, Optional, Tuple, Dict
+import logging
+import logging.handlers
+import argparse
+import queue
+
+## ============================================================================
+## MULTIPROCESSING-SAFE LOGGING CONFIGURATION
+## ============================================================================
+
+def setup_logging(verbose: bool = False):
+    """
+    Set up logging configuration that works safely with multiprocessing.
+    
+    Args:
+        verbose: If True, set logging level to DEBUG
+    
+    Returns:
+        Tuple of (queue, listener) for multiprocessing-safe logging
+    """
+    # Create a queue for logging
+    log_queue = multiprocessing.Queue(-1)
+    
+    # Configure the root logger for the main process
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.DEBUG if verbose else logging.INFO)
+    
+    # Create console handler with formatting
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.DEBUG if verbose else logging.INFO)
+    formatter = logging.Formatter(
+        '%(asctime)s - %(processName)-12s - %(levelname)-8s - %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    )
+    console_handler.setFormatter(formatter)
+    
+    # Create file handler for persistent logs
+    file_handler = logging.FileHandler('db_sync.log', mode='a')
+    file_handler.setLevel(logging.DEBUG if verbose else logging.INFO)
+    file_handler.setFormatter(formatter)
+    
+    # Create a QueueListener to handle logs from all processes
+    listener = logging.handlers.QueueListener(
+        log_queue, 
+        console_handler, 
+        file_handler,
+        respect_handler_level=True
+    )
+    listener.start()
+    
+    return log_queue, listener
+
+def configure_worker_logging(log_queue):
+    """
+    Configure logging for worker processes to use the queue.
+    
+    Args:
+        log_queue: The multiprocessing queue for logging
+    """
+    # Remove any existing handlers
+    root_logger = logging.getLogger()
+    for handler in root_logger.handlers[:]:
+        root_logger.removeHandler(handler)
+    
+    # Add queue handler
+    queue_handler = logging.handlers.QueueHandler(log_queue)
+    root_logger.addHandler(queue_handler)
+    root_logger.setLevel(logging.DEBUG)
+
+## ============================================================================
+## DATABASE CONNECTION CREDENTIALS
+## ============================================================================
+## First database (source) - where we query for tables and pull data FROM
+DB1_DSN = "source_dsn_here"  # e.g., "localhost/orclpdb1"
+DB1_USERNAME = "source_username"
+DB1_PASSWORD = "source_password"
+TARGET_OWNER = "your_target_owner"  # e.g., "HR"
+
+## Second database (target) - where we push data TO
+DB2_DSN = "target_dsn_here"  # e.g., "remote_host/orclpdb2"
+DB2_USERNAME = "target_username"
+DB2_PASSWORD = "target_password"
+
+## ============================================================================
+## CONFIGURATION CONSTANTS
+## ============================================================================
+## Number of concurrent async operations per worker process
+ASYNC_BATCH_SIZE = 4
+
+## Default batch size for fetching from source and inserting to target
+## This controls memory usage and commit frequency
+DEFAULT_DATA_BATCH_SIZE = 5000
+
+## Number of worker processes to spawn
+NUM_WORKERS = 4
+
+## ============================================================================
+## STEP 1: INITIAL TABLE DISCOVERY (FIRST DATABASE)
+## ============================================================================
+
+def get_tables_with_insert_dtm(conn: oracledb.Connection, owner: str) -> List[str]:
+    """
+    Query ALL_TAB_COLS in the first database to find all tables owned by the 
+    given owner that have a DATE column named 'INSERT_DTM'.
+    
+    Args:
+        conn: Synchronous Oracle DB connection to the first database.
+        owner: The schema owner to filter for.
+    
+    Returns:
+        List of qualified table names in "owner.table_name" format.
+    """
+    cursor = conn.cursor()
+    query = """
+    SELECT DISTINCT OWNER || '.' || TABLE_NAME AS QUALIFIED_TABLE
+    FROM ALL_TAB_COLS
+    WHERE OWNER = :owner
+      AND COLUMN_NAME = 'INSERT_DTM'
+      AND DATA_TYPE = 'DATE'
+    ORDER BY TABLE_NAME
+    """
+    cursor.execute(query, owner=owner.upper())
+    tables = [row[0] for row in cursor.fetchall()]
+    cursor.close()
+    logging.info(f"Found {len(tables)} tables with INSERT_DTM in first database")
+    return tables
+
+## ============================================================================
+## STEP 2: ASYNC FUNCTIONS FOR QUERYING MAX INSERT_DTM
+## ============================================================================
+
+async def fetch_max_insert_dtm(async_conn: oracledb.AsyncConnection, table: str) -> Optional[datetime]:
+    """
+    Asynchronously query the maximum INSERT_DTM from the given table.
+    
+    Args:
+        async_conn: Asynchronous Oracle DB connection.
+        table: Qualified table name (e.g., "OWNER.TABLE_NAME").
+    
+    Returns:
+        The maximum INSERT_DTM as a datetime, or None if no rows or error.
+    """
+    async with async_conn.cursor() as cursor:
+        try:
+            await cursor.execute(f"SELECT MAX(INSERT_DTM) FROM {table}")
+            result = await cursor.fetchone()
+            return result[0] if result and result[0] else None
+        except oracledb.Error as e:
+            logging.error(f"Error querying max INSERT_DTM from {table}: {e}")
+            return None
+
+async def check_table_exists(async_conn: oracledb.AsyncConnection, owner: str, table_name: str) -> bool:
+    """
+    Check if a table exists in the database and has an INSERT_DTM column.
+    
+    Args:
+        async_conn: Asynchronous Oracle DB connection.
+        owner: Schema owner.
+        table_name: Table name (without owner prefix).
+    
+    Returns:
+        True if table exists with INSERT_DTM column, False otherwise.
+    """
+    async with async_conn.cursor() as cursor:
+        try:
+            query = """
+            SELECT COUNT(*)
+            FROM ALL_TAB_COLS
+            WHERE OWNER = :owner
+              AND TABLE_NAME = :table_name
+              AND COLUMN_NAME = 'INSERT_DTM'
+              AND DATA_TYPE = 'DATE'
+            """
+            await cursor.execute(query, owner=owner.upper(), table_name=table_name.upper())
+            result = await cursor.fetchone()
+            return result[0] > 0 if result else False
+        except oracledb.Error as e:
+            logging.error(f"Error checking table existence {owner}.{table_name}: {e}")
+            return False
+
+## ============================================================================
+## STEP 3: GET TABLE COLUMN METADATA
+## ============================================================================
+
+async def get_table_columns(async_conn: oracledb.AsyncConnection, owner: str, table_name: str) -> List[str]:
+    """
+    Get the list of column names for a table in proper order.
+    
+    Args:
+        async_conn: Asynchronous Oracle DB connection.
+        owner: Schema owner.
+        table_name: Table name.
+    
+    Returns:
+        List of column names in order.
+    """
+    async with async_conn.cursor() as cursor:
+        try:
+            query = """
+            SELECT COLUMN_NAME
+            FROM ALL_TAB_COLS
+            WHERE OWNER = :owner
+              AND TABLE_NAME = :table_name
+            ORDER BY COLUMN_ID
+            """
+            await cursor.execute(query, owner=owner.upper(), table_name=table_name.upper())
+            result = await cursor.fetchall()
+            return [row[0] for row in result] if result else []
+        except oracledb.Error as e:
+            logging.error(f"Error getting columns for {owner}.{table_name}: {e}")
+            return []
+
+## ============================================================================
+## STEP 4: DATA SYNCHRONIZATION LOGIC WITH BATCHING
+## ============================================================================
+
+async def sync_table_data(
+    source_conn: oracledb.AsyncConnection,
+    target_conn: oracledb.AsyncConnection,
+    table: str,
+    source_max_dtm: datetime,
+    target_max_dtm: Optional[datetime],
+    batch_size: int
+) -> int:
+    """
+    Synchronize data from source to target database for a specific table using batching.
+    Fetches and inserts data in configurable batch sizes to manage memory and commit frequency.
+    
+    Args:
+        source_conn: Async connection to source (first) database.
+        target_conn: Async connection to target (second) database.
+        table: Qualified table name (e.g., "OWNER.TABLE_NAME").
+        source_max_dtm: Maximum INSERT_DTM from source database.
+        target_max_dtm: Maximum INSERT_DTM from target database (or None).
+        batch_size: Number of rows to fetch and insert per batch.
+    
+    Returns:
+        Total number of rows copied.
+    """
+    owner, table_name = table.split('.')
+    
+    # Get column list from source (assumes same schema in both databases)
+    columns = await get_table_columns(source_conn, owner, table_name)
+    if not columns:
+        logging.warning(f"No columns found for {table}, skipping sync")
+        return 0
+    
+    # Prepare column lists for SQL
+    column_list = ', '.join(columns)
+    param_placeholders = ', '.join([f':{i+1}' for i in range(len(columns))])
+    
+    # Determine the cutoff date for fetching from source
+    # If target has no data, use 90 days ago; otherwise use target's max
+    if target_max_dtm is None:
+        cutoff_date = datetime.now() - timedelta(days=90)
+    else:
+        cutoff_date = target_max_dtm
+    
+    total_rows_inserted = 0
+    
+    try:
+        # ====================================================================
+        # FETCH AND INSERT IN BATCHES
+        # ====================================================================
+        # Open cursor on source database for fetching
+        source_cursor = await source_conn.cursor()
+        
+        # Configure cursor array size for efficient fetching
+        source_cursor.arraysize = batch_size
+        
+        fetch_query = f"""
+        SELECT {column_list}
+        FROM {table}
+        WHERE INSERT_DTM > :cutoff_date
+        ORDER BY INSERT_DTM
+        """
+        
+        await source_cursor.execute(fetch_query, cutoff_date=cutoff_date)
+        
+        # Prepare insert statement for target
+        insert_query = f"""
+        INSERT INTO {table} ({column_list})
+        VALUES ({param_placeholders})
+        """
+        
+        # Open cursor on target database for inserting
+        target_cursor = await target_conn.cursor()
+        
+        # Process data in batches
+        batch_number = 0
+        while True:
+            # Fetch a batch of rows from source
+            rows_batch = await source_cursor.fetchmany(batch_size)
+            
+            # If no more rows, we're done
+            if not rows_batch:
+                break
+            
+            batch_number += 1
+            rows_in_batch = len(rows_batch)
+            
+            logging.debug(f"{table}: Processing batch {batch_number} with {rows_in_batch} rows")
+            
+            # Insert the batch into target database
+            await target_cursor.executemany(insert_query, rows_batch)
+            
+            # Commit after each batch (for large tables, this provides checkpointing)
+            await target_conn.commit()
+            
+            total_rows_inserted += rows_in_batch
+            
+            # Log progress for large syncs
+            if batch_number % 10 == 0:  # Every 10 batches
+                logging.info(f"{table}: Synced {total_rows_inserted} rows so far...")
+        
+        # Close cursors
+        await source_cursor.close()
+        await target_cursor.close()
+        
+        if total_rows_inserted > 0:
+            logging.info(f"{table}: Successfully copied {total_rows_inserted} rows from source to target")
+        else:
+            logging.info(f"{table}: No new records to sync")
+        
+        return total_rows_inserted
+        
+    except oracledb.Error as e:
+        logging.error(f"Error syncing data for {table}: {e}")
+        # Rollback on error to maintain data integrity
+        try:
+            await target_conn.rollback()
+            logging.info(f"{table}: Rolled back transaction due to error")
+        except Exception as rollback_error:
+            logging.error(f"{table}: Error during rollback: {rollback_error}")
+        return 0
+    except Exception as e:
+        logging.error(f"Unexpected error syncing {table}: {e}")
+        try:
+            await target_conn.rollback()
+        except:
+            pass
+        return 0
+
+## ============================================================================
+## STEP 5: PROCESS SINGLE TABLE (COMPARE AND SYNC IF NEEDED)
+## ============================================================================
+
+async def process_single_table(
+    source_conn: oracledb.AsyncConnection,
+    target_conn: oracledb.AsyncConnection,
+    table: str,
+    cutoff_date: datetime,
+    batch_size: int,
+    shared_dict: dict
+):
+    """
+    Process a single table: check both databases, compare dates, and sync if needed.
+    
+    Args:
+        source_conn: Async connection to source database.
+        target_conn: Async connection to target database.
+        table: Qualified table name.
+        cutoff_date: Date 90 days ago for initial filtering.
+        batch_size: Number of rows to process per batch.
+        shared_dict: Shared dictionary to store sync results.
+    """
+    owner, table_name = table.split('.')
+    
+    # Check if table exists in target database
+    target_exists = await check_table_exists(target_conn, owner, table_name)
+    if not target_exists:
+        logging.info(f"{table}: Does not exist in target database, skipping")
+        return
+    
+    # Get max INSERT_DTM from both databases concurrently
+    source_max_task = fetch_max_insert_dtm(source_conn, table)
+    target_max_task = fetch_max_insert_dtm(target_conn, table)
+    source_max_dtm, target_max_dtm = await asyncio.gather(source_max_task, target_max_task)
+    
+    # Filter based on source max date (must be within 90 days and not None)
+    if source_max_dtm is None or source_max_dtm < cutoff_date:
+        logging.info(f"{table}: Source max date is None or too old, skipping")
+        return
+    
+    # Compare dates and decide if sync is needed
+    if target_max_dtm is None:
+        logging.info(f"{table}: Target table is empty, will sync data")
+        needs_sync = True
+    elif target_max_dtm < source_max_dtm:
+        logging.info(f"{table}: Target is behind (target: {target_max_dtm}, source: {source_max_dtm}), will sync")
+        needs_sync = True
+    else:
+        logging.info(f"{table}: Target is up-to-date (target: {target_max_dtm}, source: {source_max_dtm})")
+        needs_sync = False
+    
+    # Perform sync if needed
+    if needs_sync:
+        rows_synced = await sync_table_data(
+            source_conn, 
+            target_conn, 
+            table, 
+            source_max_dtm, 
+            target_max_dtm,
+            batch_size
+        )
+        shared_dict[table] = {
+            'source_max': source_max_dtm,
+            'target_max_before': target_max_dtm,
+            'rows_synced': rows_synced
+        }
+
+## ============================================================================
+## STEP 6: WORKER PROCESS WITH ASYNCIO BATCHING
+## ============================================================================
+
+async def process_tables_batch(
+    source_conn: oracledb.AsyncConnection,
+    target_conn: oracledb.AsyncConnection,
+    tables: List[str],
+    cutoff_date: datetime,
+    batch_size: int,
+    shared_dict: dict
+):
+    """
+    Process a batch of tables concurrently using asyncio.gather.
+    
+    Args:
+        source_conn: Async connection to source database.
+        target_conn: Async connection to target database.
+        tables: List of up to ASYNC_BATCH_SIZE qualified table names.
+        cutoff_date: Date 90 days ago for filtering.
+        batch_size: Number of rows to process per batch in data sync.
+        shared_dict: Shared dictionary to store results.
+    """
+    tasks = [
+        process_single_table(source_conn, target_conn, table, cutoff_date, batch_size, shared_dict)
+        for table in tables
+    ]
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+def worker(queue: multiprocessing.Queue, shared_dict: dict, batch_size: int, log_queue):
+    """
+    Worker function for each process. Connects to both databases and uses asyncio 
+    to process tables in batches concurrently.
+    
+    Args:
+        queue: Multiprocessing queue containing table names.
+        shared_dict: Shared dictionary for storing sync results.
+        batch_size: Number of rows to fetch/insert per batch.
+        log_queue: Queue for multiprocessing-safe logging.
+    """
+    # Configure logging for this worker process
+    configure_worker_logging(log_queue)
+    
+    logging.info(f"Worker starting with batch size {batch_size}")
+    
+    # Create event loop for this process
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    
+    # Create async connections to both databases
+    try:
+        source_conn = loop.run_until_complete(
+            oracledb.connect_async(
+                user=DB1_USERNAME,
+                password=DB1_PASSWORD,
+                dsn=DB1_DSN
+            )
+        )
+        target_conn = loop.run_until_complete(
+            oracledb.connect_async(
+                user=DB2_USERNAME,
+                password=DB2_PASSWORD,
+                dsn=DB2_DSN
+            )
+        )
+    except oracledb.Error as e:
+        logging.error(f"Worker failed to connect to databases: {e}")
+        loop.close()
+        return
+    
+    # Calculate cutoff date (90 days ago)
+    cutoff_date = datetime.now() - timedelta(days=90)
+    
+    # Process tables from queue in batches
+    while not queue.empty():
+        # Gather up to ASYNC_BATCH_SIZE tables for concurrent processing
+        batch = []
+        for _ in range(ASYNC_BATCH_SIZE):
+            try:
+                table = queue.get_nowait()
+                batch.append(table)
+            except:  # Queue is empty
+                break
+        
+        if batch:
+            logging.info(f"Processing batch of {len(batch)} tables")
+            # Run the async batch processing
+            loop.run_until_complete(
+                process_tables_batch(source_conn, target_conn, batch, cutoff_date, batch_size, shared_dict)
+            )
+    
+    # Clean up connections
+    loop.run_until_complete(source_conn.close())
+    loop.run_until_complete(target_conn.close())
+    loop.close()
+    logging.info("Worker finished")
+
+## ============================================================================
+## STEP 7: COMMAND-LINE ARGUMENT PARSING
+## ============================================================================
+
+def parse_arguments():
+    """
+    Parse command-line arguments for configuration.
+    
+    Returns:
+        Namespace object with parsed arguments.
+    """
+    parser = argparse.ArgumentParser(
+        description='Synchronize Oracle database tables based on INSERT_DTM column',
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
+    
+    parser.add_argument(
+        '--batch-size',
+        type=int,
+        default=DEFAULT_DATA_BATCH_SIZE,
+        help='Number of rows to fetch and insert per batch'
+    )
+    
+    parser.add_argument(
+        '--workers',
+        type=int,
+        default=NUM_WORKERS,
+        help='Number of worker processes to spawn'
+    )
+    
+    parser.add_argument(
+        '--async-batch',
+        type=int,
+        default=ASYNC_BATCH_SIZE,
+        help='Number of concurrent table operations per worker'
+    )
+    
+    parser.add_argument(
+        '--verbose',
+        action='store_true',
+        help='Enable verbose (DEBUG level) logging'
+    )
+    
+    return parser.parse_args()
+
+## ============================================================================
+## STEP 8: MAIN FUNCTION
+## ============================================================================
+
+def main():
+    """
+    Main function: 
+    1. Parse command-line arguments
+    2. Query first database for tables with INSERT_DTM
+    3. Set up multiprocessing infrastructure
+    4. Spawn workers to compare and sync data between databases
+    5. Collect and display results
+    """
+    # Parse command-line arguments
+    args = parse_arguments()
+    
+    # Set up multiprocessing-safe logging
+    log_queue, log_listener = setup_logging(args.verbose)
+    
+    # Configure logging for main process
+    configure_worker_logging(log_queue)
+    
+    logging.info("=" * 80)
+    logging.info("STARTING DATABASE SYNCHRONIZATION")
+    logging.info("=" * 80)
+    logging.info("Configuration:")
+    logging.info(f"  - Batch size: {args.batch_size} rows")
+    logging.info(f"  - Worker processes: {args.workers}")
+    logging.info(f"  - Async batch size: {args.async_batch} tables per worker")
+    logging.info("=" * 80)
+    
+    # Step 1: Connect to first database and get list of tables
+    logging.info("Connecting to source database to discover tables...")
+    try:
+        with oracledb.connect(user=DB1_USERNAME, password=DB1_PASSWORD, dsn=DB1_DSN) as conn:
+            tables = get_tables_with_insert_dtm(conn, TARGET_OWNER)
+    except oracledb.Error as e:
+        logging.error(f"Failed to connect to source database: {e}")
+        log_listener.stop()
+        return
+    
+    if not tables:
+        logging.warning("No tables found matching criteria. Exiting.")
+        log_listener.stop()
+        return
+    
+    # Step 2: Set up multiprocessing components
+    logging.info("Setting up multiprocessing infrastructure...")
+    manager = multiprocessing.Manager()
+    shared_dict = manager.dict()  # Shared dictionary for results
+    queue = multiprocessing.Queue()
+    
+    # Populate the queue with table names
+    for table in tables:
+        queue.put(table)
+    
+    # Step 3: Spawn worker processes
+    logging.info(f"Spawning {args.workers} worker processes...")
+    processes = []
+    for _ in range(args.workers):
+        p = multiprocessing.Process(
+            target=worker, 
+            args=(queue, shared_dict, args.batch_size, log_queue)
+        )
+        p.start()
+        processes.append(p)
+    
+    # Step 4: Wait for all processes to finish
+    logging.info("Waiting for workers to complete...")
+    for p in processes:
+        p.join()
+    
+    # Step 5: Display results
+    logging.info("=" * 80)
+    logging.info("SYNCHRONIZATION COMPLETE - RESULTS")
+    logging.info("=" * 80)
+    
+    total_rows_synced = 0
+    if shared_dict:
+        for table, result in sorted(shared_dict.items()):
+            logging.info("")
+            logging.info(f"Table: {table}")
+            logging.info(f"  Source max INSERT_DTM: {result['source_max']}")
+            logging.info(f"  Target max INSERT_DTM (before): {result['target_max_before']}")
+            logging.info(f"  Rows synchronized: {result['rows_synced']}")
+            total_rows_synced += result['rows_synced']
+        
+        logging.info("")
+        logging.info("=" * 80)
+        logging.info(f"SUMMARY: {len(shared_dict)} tables synced, {total_rows_synced} total rows copied")
+    else:
+        logging.info("No tables required synchronization.")
+    
+    logging.info("=" * 80)
+    logging.info("PROCESS COMPLETE")
+    logging.info("=" * 80)
+    
+    # Stop the logging listener
+    log_listener.stop()
+
+if __name__ == "__main__":
+    main()
+```
+
+---
+
+### Enhanced Instructor Notes - Multiprocessing-Safe Logging
+
+#### **Section: Understanding Logging with Multiprocessing (15 minutes)**
+
+##### **1. The Problem with Standard Logging in Multiprocessing**
+
+**Standard Logging Behavior:**
+```python
+## This LOOKS fine but has problems with multiprocessing
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(processName)s - %(message)s',
+    handlers=[logging.FileHandler('app.log'), logging.StreamHandler()]
+)
+```
+
+**What Goes Wrong:**
+
+**Problem 1: Race Conditions**
+```
+Process 1: Opens file 'app.log', seeks to end, writes "Message A"
+Process 2: Opens file 'app.log', seeks to end, writes "Message B"
+Process 1: Closes file
+Process 2: Closes file
+
+Result: Corrupted or interleaved log entries
+Example: "Proc Messess 1: age AMessa"
+```
+
+**Problem 2: Lost Messages**
+- Each process has its own memory space
+- Handlers configured in main process don't exist in worker processes
+- Messages logged in workers may go nowhere
+
+**Problem 3: File Locking Issues**
+- On Windows, file handlers can lock files
+- Multiple processes trying to write cause access errors
+
+**Demonstration Setup:**
+```python
+## BAD EXAMPLE - DO NOT USE
+import multiprocessing
+import logging
+
+def worker_bad(number):
+    # This won't work as expected
+    logging.info(f"Worker {number} starting")
+    for i in range(100):
+        logging.info(f"Worker {number}: Message {i}")
+
+if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO, filename='bad.log')
+    
+    processes = []
+    for i in range(4):
+        p = multiprocessing.Process(target=worker_bad, args=(i,))
+        p.start()
+        processes.append(p)
+    
+    for p in processes:
+        p.join()
+    
+    # Check bad.log - you'll see missing or corrupted messages
+```
+
+---
+
+##### **2. The Solution: QueueHandler and QueueListener**
+
+**Architecture:**
+```
+┌─────────────────────────────────────────────────────────────┐
+│ Main Process                                                │
+│                                                             │
+│  ┌──────────────────────────────────────────┐              │
+│  │ QueueListener                            │              │
+│  │  - Runs in separate thread               │              │
+│  │  - Pulls log records from queue          │              │
+│  │  - Dispatches to actual handlers         │              │
+│  │    (ConsoleHandler, FileHandler)         │              │
+│  └──────────────────────────────────────────┘              │
+│                      ▲                                      │
+│                      │ (thread-safe queue operations)      │
+│                      │                                      │
+│  ┌──────────────────────────────────────────┐              │
+│  │ Multiprocessing Queue                    │              │
+│  │  (Shared across all processes)           │              │
+│  └──────────────────────────────────────────┘              │
+│           ▲              ▲              ▲                   │
+└───────────┼──────────────┼──────────────┼───────────────────┘
+            │              │              │
+    ┌───────┴────┐  ┌──────┴─────┐  ┌────┴──────┐
+    │ Worker 1   │  │ Worker 2   │  │ Worker 3  │
+    │            │  │            │  │           │
+    │ ┌────────┐ │  │ ┌────────┐ │  │ ┌────────┐│
+    │ │ Queue  │ │  │ │ Queue  │ │  │ │ Queue  ││
+    │ │Handler │ │  │ │Handler │ │  │ │Handler ││
+    │ └────────┘ │  │ └────────┘ │  │ └────────┘│
+    └────────────┘  └────────────┘  └───────────┘
+```
+
+**Key Components:**
+
+**1. Multiprocessing Queue:**
+```python
+log_queue = multiprocessing.Queue(-1)  # -1 = unlimited size
+```
+- Process-safe (uses locks and pipes internally)
+- Shared across all processes
+- Thread-safe operations (put, get)
+
+**2. QueueListener (Main Process):**
+```python
+listener = logging.handlers.QueueListener(
+    log_queue,           # Source of log records
+    console_handler,     # Where to send them (handler 1)
+    file_handler,        # Where to send them (handler 2)
+    respect_handler_level=True  # Honor each handler's level
+)
+listener.start()  # Starts background thread
+```
+
+**What It Does:**
+- Runs in a background thread in the main process
+- Continuously pulls `LogRecord` objects from queue
+- Dispatches each record to all configured handlers
+- Handles formatting, filtering, and actual I/O
+
+**3. QueueHandler (Worker Processes):**
+```python
+def configure_worker_logging(log_queue):
+    root_logger = logging.getLogger()
+    
+    # Remove default handlers
+    for handler in root_logger.handlers[:]:
+        root_logger.removeHandler(handler)
+    
+    # Add queue handler
+    queue_handler = logging.handlers.QueueHandler(log_queue)
+    root_logger.addHandler(queue_handler)
+```
+
+**What It Does:**
+- Serializes `LogRecord` objects
+- Puts them on the queue (non-blocking)
+- Returns immediately (no I/O in worker)
+
+---
+
+##### **3. Step-by-Step Code Explanation**
+
+**Step 1: Setup in Main Process**
+
+```python
+def setup_logging(verbose: bool = False):
+    """
+    Set up logging configuration that works safely with multiprocessing.
+    """
+    # Create queue that will be shared with workers
+    log_queue = multiprocessing.Queue(-1)
+    
+    # Configure root logger
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.DEBUG if verbose else logging.INFO)
+    
+    # Create handlers (only in main process)
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.DEBUG if verbose else logging.INFO)
+    
+    formatter = logging.Formatter(
+        '%(asctime)s - %(processName)-12s - %(levelname)-8s - %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    )
+    console_handler.setFormatter(formatter)
+    
+    # File handler for persistent logs
+    file_handler = logging.FileHandler('db_sync.log', mode='a')
+    file_handler.setLevel(logging.DEBUG if verbose else logging.INFO)
+    file_handler.setFormatter(formatter)
+    
+    # Create listener (runs in background thread)
+    listener = logging.handlers.QueueListener(
+        log_queue, 
+        console_handler, 
+        file_handler,
+        respect_handler_level=True
+    )
+    listener.start()
+    
+    return log_queue, listener
+```
+
+**Teaching Points:**
+- `log_queue` is created in main, passed to workers
+- Handlers are created only once (in main process)
+- Listener starts a thread that waits for log records
+- Function returns both queue and listener (need listener reference to stop it later)
+
+**Step 2: Configure Workers**
+
+```python
+def configure_worker_logging(log_queue):
+    """
+    Configure logging for worker processes to use the queue.
+    """
+    # Get root logger
+    root_logger = logging.getLogger()
+    
+    # Remove any existing handlers (important!)
+    for handler in root_logger.handlers[:]:
+        root_logger.removeHandler(handler)
+    
+    # Add ONLY the queue handler
+    queue_handler = logging.handlers.QueueHandler(log_queue)
+    root_logger.addHandler(queue_handler)
+    root_logger.setLevel(logging.DEBUG)
+```
+
+**Why Remove Existing Handlers?**
+```python
+## Without removal:
+## Worker inherits handlers from before fork (on Linux)
+## These handlers might not work correctly or cause duplicates
+
+## Example of problem:
+Worker logs "Message" → Goes to queue (QueueHandler)
+                      → Also goes to console (inherited StreamHandler)
+                      → Later, listener also sends to console
+Result: Message appears twice or causes error
+```
+
+**Teaching Moment:** Explain fork behavior on Unix vs spawn on Windows
+- Unix: Child process is copy of parent (has all handlers)
+- Windows: Child process is fresh (no handlers by default)
+- Always remove handlers for cross-platform consistency
+
+**Step 3: Using in Worker**
+
+```python
+def worker(queue, shared_dict, batch_size, log_queue):
+    """Worker function - note the log_queue parameter."""
+    
+    # First thing: configure logging
+    configure_worker_logging(log_queue)
+    
+    # Now all logging calls work correctly
+    logging.info("Worker starting")
+    logging.debug(f"Batch size: {batch_size}")
+    
+    try:
+        # ... do work ...
+        logging.info("Processing complete")
+    except Exception as e:
+        logging.error(f"Worker failed: {e}", exc_info=True)
+```
+
+**Key Points:**
+- `log_queue` passed as parameter to worker
+- Configure logging FIRST (before any log calls)
+- All standard `logging.*()` calls work normally
+- Records automatically sent to queue → listener → handlers
+
+**Step 4: Cleanup in Main**
+
+```python
+def main():
+    # Setup logging
+    log_queue, log_listener = setup_logging(args.verbose)
+    
+    # Configure main process to also use queue
+    configure_worker_logging(log_queue)
+    
+    logging.info("Starting application")
+    
+    # ... spawn workers, do work ...
+    
+    # Wait for workers to finish
+    for p in processes:
+        p.join()
+    
+    # Stop listener (important!)
+    log_listener.stop()
+```
+
+**Why `listener.stop()` is Important:**
+```python
+## Listener runs in background thread
+## If not stopped, thread keeps running after main exits
+## Can cause:
+## - Program hangs (waiting for thread)
+## - Lost log messages (thread killed mid-write)
+## - Resource leaks
+
+## Good practice:
+try:
+    # ... main logic ...
+finally:
+    log_listener.stop()  # Always stop, even on error
+```
+
+---
+
+##### **4. Logging Flow Example**
+
+**Trace a Log Message:**
+
+```python
+## In Worker 2:
+logging.info("Processing table HR.EMPLOYEES")
+
+## What happens:
+## 1. logging.info() creates a LogRecord object
+##    LogRecord(
+##        name='root',
+##        level=20,  # INFO
+##        pathname='sync.py',
+##        lineno=123,
+##        msg='Processing table HR.EMPLOYEES',
+##        args=(),
+##        exc_info=None,
+##        func='worker',
+##        processName='Process-2'
+##    )
+
+## 2. Root logger passes record to QueueHandler
+
+## 3. QueueHandler serializes record and puts on queue
+log_queue.put_nowait(record)  # Non-blocking
+
+## 4. QueueListener (in main process thread) pulls from queue
+record = log_queue.get()  # Blocking, waits for records
+
+## 5. Listener passes record to each handler:
+##    a) ConsoleHandler:
+##       - Formats: "2024-01-15 10:30:45 - Process-2 - INFO - Processing table HR.EMPLOYEES"
+##       - Writes to sys.stderr
+##    b) FileHandler:
+##       - Formats: "2024-01-15 10:30:45 - Process-2 - INFO - Processing table HR.EMPLOYEES"
+##       - Writes to db_sync.log
+
+## 6. Message appears on console and in file (safely!)
+```
+
+**Timeline:**
+```
+T0: Worker 2 calls logging.info()
+T0+1ms: Record created and queued
+T0+1ms: logging.info() returns (fast! no I/O in worker)
+
+T0+2ms: Listener pulls record from queue
+T0+5ms: Console output written
+T0+10ms: File output written
+```
+
+**Key Insight:** Worker doesn't wait for I/O, continues working immediately
+
+---
+
+##### **5. Advanced Features**
+
+**Feature 1: Process Name in Logs**
+
+```python
+formatter = logging.Formatter(
+    '%(asctime)s - %(processName)-12s - %(levelname)-8s - %(message)s'
+)
+##                ^^^^^^^^^^^^
+##                Shows which process logged the message
+```
+
+**Output:**
+```
+2024-01-15 10:30:45 - MainProcess  - INFO     - Spawning workers
+2024-01-15 10:30:46 - Process-1    - INFO     - Worker starting
+2024-01-15 10:30:46 - Process-2    - INFO     - Worker starting
+2024-01-15 10:30:47 - Process-1    - INFO     - Processing HR.EMPLOYEES
+2024-01-15 10:30:47 - Process-2    - INFO     - Processing HR.DEPARTMENTS
+```
+
+**Teaching Point:** Very useful for debugging multiprocessing issues
+
+**Feature 2: Different Log Levels per Handler**
+
+```python
+console_handler.setLevel(logging.INFO)  # Console: INFO and above
+file_handler.setLevel(logging.DEBUG)    # File: DEBUG and above
+
+## Result:
+logging.debug("Detailed info")  # Only in file
+logging.info("General info")    # In both console and file
+```
+
+**Use Case:** Verbose logs in file, clean output on console
+
+**Feature 3: Exception Logging**
+
+```python
+try:
+    # ... some operation ...
+    result = 1 / 0
+except Exception as e:
+    # exc_info=True includes full traceback
+    logging.error(f"Operation failed: {e}", exc_info=True)
+```
+
+**Output in Log:**
+```
+2024-01-15 10:30:45 - Process-1 - ERROR - Operation failed: division by zero
+Traceback (most recent call last):
+  File "sync.py", line 123, in sync_table_data
+    result = 1 / 0
+ZeroDivisionError: division by zero
+```
+
+**Feature 4: Structured Logging with Extra Fields**
+
+```python
+logging.info(
+    "Table sync complete",
+    extra={
+        'table': 'HR.EMPLOYEES',
+        'rows': 1234,
+        'duration': 5.67
+    }
+)
+
+## With custom formatter:
+formatter = logging.Formatter(
+    '%(asctime)s - %(message)s [table=%(table)s rows=%(rows)d duration=%(duration).2fs]'
+)
+
+## Output:
+## 2024-01-15 10:30:45 - Table sync complete [table=HR.EMPLOYEES rows=1234 duration=5.67s]
+```
+
+---
+
+##### **6. Common Issues and Solutions**
+
+**Issue 1: "No handlers found" warning**
+
+```python
+## Symptom:
+## No handlers could be found for logger "root"
+
+## Cause:
+## Worker not configured, or configured after logging calls
+
+## Solution:
+def worker(log_queue):
+    configure_worker_logging(log_queue)  # FIRST!
+    logging.info("Now this works")
+```
+
+**Issue 2: Duplicate log messages**
+
+```python
+## Symptom:
+## Every message appears twice
+
+## Cause:
+## Worker has both QueueHandler and inherited handlers
+
+## Solution:
+def configure_worker_logging(log_queue):
+    root_logger = logging.getLogger()
+    # Clear existing handlers BEFORE adding new one
+    root_logger.handlers.clear()
+    queue_handler = logging.handlers.QueueHandler(log_queue)
+    root_logger.addHandler(queue_handler)
+```
+
+**Issue 3: Lost log messages at shutdown**
+
+```python
+## Symptom:
+## Last few log messages don't appear
+
+## Cause:
+## Listener stopped before all messages processed
+
+## Solution:
+def main():
+    try:
+        # ... work ...
+    finally:
+        # Wait for workers first
+        for p in processes:
+            p.join()
+        
+        # Give listener time to process remaining messages
+        import time
+        time.sleep(0.5)
+        
+        # Then stop listener
+        log_listener.stop()
+```
+
+**Issue 4: Queue fills up (very rare)**
+
+```python
+## Symptom:
+## Workers hang on logging calls
+
+## Cause:
+## Queue size limit reached (if not using -1)
+## Listener not running or too slow
+
+## Solution:
+## 1. Use unlimited queue: multiprocessing.Queue(-1)
+## 2. Check listener is started: listener.start()
+## 3. Reduce logging volume or increase listener capacity
+```
+
+---
+
+##### **7. Testing Logging**
+
+**Test Script:**
+```python
+import multiprocessing
+import logging
+import logging.handlers
+import time
+
+def configure_worker_logging(log_queue):
+    root = logging.getLogger()
+    root.handlers.clear()
+    handler = logging.handlers.QueueHandler(log_queue)
+    root.addHandler(handler)
+    root.setLevel(logging.DEBUG)
+
+def test_worker(worker_id, log_queue):
+    configure_worker_logging(log_queue)
+    
+    logging.info(f"Worker {worker_id} starting")
+    
+    for i in range(10):
+        logging.debug(f"Worker {worker_id}: debug message {i}")
+        logging.info(f"Worker {worker_id}: info message {i}")
+        time.sleep(0.1)
+    
+    logging.info(f"Worker {worker_id} finished")
+
+def main():
+    # Setup logging
+    log_queue = multiprocessing.Queue(-1)
+    
+    console = logging.StreamHandler()
+    console.setFormatter(logging.Formatter(
+        '%(asctime)s - %(processName)-12s - %(levelname)-8s - %(message)s'
+    ))
+    
+    listener = logging.handlers.QueueListener(log_queue, console)
+    listener.start()
+    
+    # Configure main process
+    configure_worker_logging(log_queue)
+    
+    logging.info("Main process starting")
+    
+    # Spawn workers
+    processes = []
+    for i in range(4):
+        p = multiprocessing.Process(target=test_worker, args=(i, log_queue))
+        p.start()
+        processes.append(p)
+    
+    # Wait for completion
+    for p in processes:
+        p.join()
+    
+    logging.info("All workers finished")
+    
+    # Cleanup
+    time.sleep(0.5)  # Let remaining messages flush
+    listener.stop()
+
+if __name__ == '__main__':
+    main()
+```
+
+**Expected Output:**
+- Clean, non-interleaved messages
+- Messages from all 4 workers plus main process
+- Correct process names
+- Chronological order (mostly - slight variations due to concurrency)
+
+---
+
+##### **8. Best Practices Summary**
+
+**DO:**
+- ✅ Create queue in main process
+- ✅ Pass queue to workers as parameter
+- ✅ Configure worker logging FIRST in worker function
+- ✅ Use `listener.stop()` at program end
+- ✅ Include process name in format string
+- ✅ Use `exc_info=True` for exception logging
+- ✅ Test with multiple workers to verify no corruption
+
+**DON'T:**
+- ❌ Configure handlers directly in workers
+- ❌ Share handler objects across processes
+- ❌ Forget to remove inherited handlers
+- ❌ Use print() statements (inconsistent with logging)
+- ❌ Log extremely frequently (can overwhelm queue)
+- ❌ Forget to stop listener
+
+---
+
+This comprehensive logging setup ensures that all output from the multi-database synchronization system is properly captured, formatted, and persisted, even when running across multiple processes.
 
