@@ -1,4 +1,34 @@
 
+## Simple Generate Table Example
+```python
+def dict_to_html_table(title, data):
+    html = '<table style="background-color: #e0e0e0; border-collapse: collapse; width: 100%;">\n'
+
+    # Add title row
+    html += '  <tr>\n'
+    html += f'    <th colspan="2" style="padding: 10px; text-align: left; border: 1px solid #999; font-weight: bold;">{title}</th>\n'
+    html += '  </tr>\n'
+
+    # Add data rows
+    for key, value in data.items():
+        # Determine color for value based on content
+        if 'success' in str(value).lower():
+            value_color = 'green'
+        elif 'failed' in str(value).lower():
+            value_color = 'red'
+        else:
+            value_color = 'black'
+
+        html += '  <tr>\n'
+        html += f'    <td style="padding: 10px; border: 1px solid #999; color: black; font-weight: bold;">{key}</td>\n'
+        html += f'    <td style="padding: 10px; border: 1px solid #999; color: {value_color};">{value}</td>\n'
+        html += '  </tr>\n'
+
+    html += '</table>'
+
+    return html
+```
+
 
 ## Log file permission fallback
                 ┌───────────────────────┐
