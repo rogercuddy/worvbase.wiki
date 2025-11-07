@@ -1,4 +1,29 @@
 
+## Dedupe PATH
+# Clean up empty entries in PATH (double colons, leading/trailing colons)
+PATH=$(echo "$PATH" | sed -e 's/^:*//' -e 's/:*$//' -e 's/::\+/:/g')
+
+# Optionally remove duplicates:
+dedup_path() {
+    old_IFS="$IFS"
+    IFS=:
+    set -- $PATH
+    IFS="$old_IFS"
+    seen=""
+    newpath=""
+    for dir; do
+        case ":$seen:" in
+            *:"$dir":*) ;; # already in path, skip
+            *) seen="$seen:$dir"; [ -z "$newpath" ] && newpath="$dir" || newpath="$newpath:$dir" ;;
+        esac
+    done
+    PATH="$newpath"
+}
+dedup_path
+
+export PATH
+
+
 ## Simple Generate Table Example
 ```python
 def dict_to_html_table(title, data):
