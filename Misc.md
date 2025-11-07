@@ -1,8 +1,12 @@
 
 ## Dedupe PATH
+
+```bash 
 # Clean up empty entries in PATH (double colons, leading/trailing colons)
 PATH=$(echo "$PATH" | sed -e 's/^:*//' -e 's/:*$//' -e 's/::\+/:/g')
+```
 
+```bash
 # Optionally remove duplicates:
 dedup_path() {
     old_IFS="$IFS"
@@ -22,7 +26,7 @@ dedup_path() {
 dedup_path
 
 export PATH
-
+```
 
 ## Simple Generate Table Example
 ```python
