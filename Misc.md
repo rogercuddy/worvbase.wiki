@@ -1,4 +1,61 @@
 
+## IdeaVIM stuff
+### Bookmarks
+```vim
+" ============================
+" Bookmark Management (IdeaVim)
+" ============================
+
+" Toggle simple bookmark on this line (no mnemonic)
+nnoremap mm :action ToggleBookmark<CR>
+
+" Toggle bookmark WITH mnemonic prompt (so you can set A–Z)
+nnoremap mM :action ToggleBookmarkWithMnemonic<CR>
+
+" Navigate bookmarks
+nnoremap ]m :action GotoNextBookmark<CR>
+nnoremap [m :action GotoPreviousBookmark<CR>
+
+" List all bookmarks
+nnoremap <leader>bl :action ShowBookmarks<CR>
+
+" Clear all bookmarks
+nnoremap <leader>bc :action DeleteAllBookmarks<CR>
+
+" ============================
+" Uppercase 'A = IDE bookmark A
+" Lowercase 'a = Vim mark 'a
+" ============================
+
+nnoremap 'A :action GotoBookmarkA<CR>
+nnoremap 'B :action GotoBookmarkB<CR>
+nnoremap 'C :action GotoBookmarkC<CR>
+nnoremap 'D :action GotoBookmarkD<CR>
+nnoremap 'E :action GotoBookmarkE<CR>
+nnoremap 'F :action GotoBookmarkF<CR>
+nnoremap 'G :action GotoBookmarkG<CR>
+nnoremap 'H :action GotoBookmarkH<CR>
+nnoremap 'I :action GotoBookmarkI<CR>
+nnoremap 'J :action GotoBookmarkJ<CR>
+nnoremap 'K :action GotoBookmarkK<CR>
+nnoremap 'L :action GotoBookmarkL<CR>
+nnoremap 'M :action GotoBookmarkM<CR>
+nnoremap 'N :action GotoBookmarkN<CR>
+nnoremap 'O :action GotoBookmarkO<CR>
+nnoremap 'P :action GotoBookmarkP<CR>
+nnoremap 'Q :action GotoBookmarkQ<CR>
+nnoremap 'R :action GotoBookmarkR<CR>
+nnoremap 'S :action GotoBookmarkS<CR>
+nnoremap 'T :action GotoBookmarkT<CR>
+nnoremap 'U :action GotoBookmarkU<CR>
+nnoremap 'V :action GotoBookmarkV<CR>
+nnoremap 'W :action GotoBookmarkW<CR>
+nnoremap 'X :action GotoBookmarkX<CR>
+nnoremap 'Y :action GotoBookmarkY<CR>
+nnoremap 'Z :action GotoBookmarkZ<CR>
+
+```
+
 ## Dedupe PATH
 
 ```bash 
