@@ -1,5 +1,12 @@
 
+## git lister
+git for-each-ref --merged develop --format='%(committerdate:unix)|%(refname:short)|%(committername)|%(committerdate:short)' refs/heads/ | \
+awk -F'|' -v now=$(date +%s) -v limit=$((180 * 86400)) \
+'$2 != "develop" && (now - $1) > limit { printf "%-25s %-20s %s\n", $2, $3, $4 }'
 
+
+
+## Git repo analyzer for year
 ```python
 #!/usr/bin/env python3
 """Git repository statistics analyzer for current year.
