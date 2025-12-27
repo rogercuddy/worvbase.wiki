@@ -1,4 +1,221 @@
 
+
+## Find stale 2
+```bash
+#!/usr/bin/env bash
+# find_stale_abcd_branches.sh
+# Lists remote branches containing "ABCD-" that:
+#   * have been merged into the develop branch
+#   * have had no commits for more than 180 days
+#   * are remote-tracking branches (local-only branches are ignored)
+# Optionally prints deletion commands when any single argument is supplied.
+
+set -euo pipefail
+
+AGE_THRESHOLD_DAYS=180
+AGE_THRESHOLD_SECONDS=$((AGE_THRESHOLD_DAYS * 24 * 60 * 60))
+REQUIRED_SUBSTRING="ABCD-"
+
+if [[ $# -gt 1 ]]; then
+  echo "Usage: $0 [show-delete-commands]" >&2
+  exit 1
+fi
+
+SHOW_DELETE_COMMANDS=false
+if [[ $# -eq 1 ]]; then
+  SHOW_DELETE_COMMANDS=true
+fi
+
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "Error: this directory is not inside a Git repository." >&2
+  exit 1
+fi
+
+repo_root="$(git rev-parse --show-toplevel)"
+if [[ "$PWD" != "$repo_root" ]]; then
+  echo "Error: please run this script from the repository root ($repo_root)." >&2
+  exit 1
+fi
+
+# Prefer the 'origin' remote if it exists; otherwise fall back to the first remote.
+DEFAULT_REMOTE="origin"
+if git remote | grep -qx "$DEFAULT_REMOTE"; then
+  REMOTE="$DEFAULT_REMOTE"
+else
+  REMOTE="$(git remote | head -n1)"
+fi
+
+# Allow the user to override the remote via TARGET_REMOTE, if desired.
+REMOTE="${TARGET_REMOTE:-$REMOTE}"
+
+if [[ -z "$REMOTE" ]]; then
+  echo "Error: no Git remote is configured." >&2
+  exit 1
+fi
+
+# Update remote-tracking branches so age calculations are accurate.
+git fetch --prune "$REMOTE" >/dev/null
+
+now_epoch="$(date +%s)"
+found_any=false
+
+# Iterate through remote branches merged into REMOTE/develop.
+while IFS='|' read -r ref_short committer_name commit_epoch; do
+  [[ -z "$ref_short" ]] && continue
+  # Skip the symbolic HEAD reference (e.g., origin/HEAD).
+  if [[ "$ref_short" == "$REMOTE/HEAD" ]]; then
+    continue
+  fi
+
+  branch_name="${ref_short#"$REMOTE/"}"
+
+  # Enforce the protected-branch rule: only consider names containing "ABCD-".
+  if [[ "$branch_name" != *"$REQUIRED_SUBSTRING"* ]]; then
+    continue
+  fi
+
+  age_seconds=$((now_epoch - commit_epoch))
+  if (( age_seconds < AGE_THRESHOLD_SECONDS )); then
+    continue
+  fi
+
+  age_days=$((age_seconds / 86400))
+  found_any=true
+
+  printf "Branch: %s\n" "$branch_name"
+  printf "  Last committer: %s\n" "${committer_name:-Unknown}"
+  printf "  Days since last commit: %d\n" "$age_days"
+
+  if $SHOW_DELETE_COMMANDS; then
+    # Print a command that deletes both local and remote copies; local deletion is tolerant of absence.
+    printf "  Delete cmd: git branch -D '%s' 2>/dev/null || true; git push '%s' --delete '%s'\n" \
+      "$branch_name" "$REMOTE" "$branch_name"
+  fi
+
+  printf "\n"
+done < <(git for-each-ref \
+          --merged "refs/remotes/$REMOTE/develop" \
+          --format="%(refname:short)|%(committername)|%(committerdate:unix)" \
+          "refs/remotes/$REMOTE")
+
+if ! $found_any; then
+  echo "No remote branches on '$REMOTE' matched the criteria."
+fi
+
+```
+
+## Find stale
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+# stale-merged-jira-branches.sh
+#
+# Run from the root (or any subdir) of a git repo.
+#
+# Finds remote-tracking branches that:
+#   - are merged into 'develop' (their tip is reachable from develop) [web:4]
+#   - have last commit older than 180 days (default; configurable)
+#   - contain the substring 'ABCD-' somewhere in the branch name (your JIRA format filter)
+#
+# Output for each matching branch (tab-separated):
+#   <remote>/<branch>  <last_committer_name>  <age_in_days>
+#
+# If ANY single argument is provided, prints the git commands you can run to delete:
+#   - the local branch (if it exists) and
+#   - the remote branch (actual deletion on the server uses `git push <remote> --delete <branch>`) [web:28]
+
+DAYS_OLD_THRESHOLD="${DAYS_OLD_THRESHOLD:-180}"
+TARGET_BRANCH="${TARGET_BRANCH:-develop}"
+JIRA_SUBSTRING="${JIRA_SUBSTRING:-ABCD-}"
+
+# Determine remote:
+# - Prefer the remote for current branch (branch.<name>.remote),
+# - else origin if present,
+# - else first configured remote.
+REMOTE="$(
+  git config --get "branch.$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true).remote" 2>/dev/null || true
+)"
+if [[ -z "${REMOTE}" ]]; then
+  if git remote get-url origin >/dev/null 2>&1; then
+    REMOTE="origin"
+  else
+    REMOTE="$(git remote | head -n1 || true)"
+  fi
+fi
+if [[ -z "${REMOTE}" ]]; then
+  echo "ERROR: No git remote found." >&2
+  exit 2
+fi
+
+# Update remote-tracking refs so "days since last commit" and merged-ness are current.
+git fetch --prune "${REMOTE}" >/dev/null
+
+# Resolve develop reference: prefer local develop, else remote-tracking <remote>/develop.
+if git show-ref --verify --quiet "refs/heads/${TARGET_BRANCH}"; then
+  TARGET_REF="${TARGET_BRANCH}"
+elif git show-ref --verify --quiet "refs/remotes/${REMOTE}/${TARGET_BRANCH}"; then
+  TARGET_REF="${REMOTE}/${TARGET_BRANCH}"
+else
+  echo "ERROR: Cannot find '${TARGET_BRANCH}' (neither local nor ${REMOTE}/${TARGET_BRANCH})." >&2
+  exit 2
+fi
+
+PRINT_DELETE_CMDS=0
+if [[ "${#}" -ge 1 ]]; then
+  PRINT_DELETE_CMDS=1
+fi
+
+NOW_EPOCH="$(date +%s)"
+
+# Enumerate remote-tracking branches whose tips are reachable from TARGET_REF. [web:4]
+git branch -r --merged "${TARGET_REF}" \
+  | sed 's/^[ *]*//' \
+  | grep -E "^${REMOTE}/" \
+  | grep -vE "^${REMOTE}/HEAD$" \
+  | while IFS= read -r remote_branch; do
+
+      # Only act on branches that contain the JIRA substring.
+      # Example matches: origin/feature/ABCD-123-foo, origin/bugfix-ABCD-9, etc.
+      if [[ "${remote_branch}" != *"${JIRA_SUBSTRING}"* ]]; then
+        continue
+      fi
+
+      # Build the full ref name for for-each-ref.
+      full_ref="refs/remotes/${remote_branch}"
+
+      # Get committer name and committer date (unix epoch) for the branch tip. [web:12]
+      IFS=$'\t' read -r committer_name commit_epoch < <(
+        git for-each-ref --format=$'%(committername)\t%(committerdate:unix)' "${full_ref}"
+      )
+
+      # If for some reason parsing fails, skip.
+      if [[ -z "${commit_epoch}" ]]; then
+        continue
+      fi
+
+      age_days="$(( (NOW_EPOCH - commit_epoch) / 86400 ))"
+
+      # Only include branches older than threshold.
+      if (( age_days <= DAYS_OLD_THRESHOLD )); then
+        continue
+      fi
+
+      branch_short="${remote_branch#${REMOTE}/}"
+
+      if (( PRINT_DELETE_CMDS == 1 )); then
+        # Local deletion is attempted but harmless if the branch doesn't exist locally.
+        echo "git branch -D \"${branch_short}\" 2>/dev/null || true"
+        # Remote deletion deletes the actual remote branch. [web:28]
+        echo "git push \"${REMOTE}\" --delete \"${branch_short}\""
+      else
+        printf "%s\t%s\t%s\n" "${remote_branch}" "${committer_name}" "${age_days}"
+      fi
+    done
+```
+
+
+
 ## git lister
 git for-each-ref --merged develop --format='%(committerdate:unix)|%(refname:short)|%(committername)|%(committerdate:short)' refs/heads/ | \
 awk -F'|' -v now=$(date +%s) -v limit=$((180 * 86400)) \
