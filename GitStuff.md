@@ -1,5 +1,548 @@
 
 
+## Selective diff
+```python
+#!/usr/bin/env python3
+"""
+workdir_diff.py
+
+Compare a clean repo directory against a messy work directory and report:
+  - MODIFIED: present in both but content differs
+  - ADDED:    only in work directory
+  - REMOVED:  only in repo directory
+
+Defaults:
+  - Include only .py and .sh
+  - Exclude common junk/backup/temp/compiled/caches and "dated" filenames
+
+Typical use:
+  1) Generate report + rsync filelist
+  2) mv WORK WORK.old
+  3) Copy clean repo to WORK
+  4) rsync files from WORK.old back into WORK (only ADDED+MODIFIED)
+
+Python: 3.11+
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+
+# --------- Defaults you can edit ---------
+DEFAULT_REPO_PATH = "/path/to/clean/repo"
+DEFAULT_WORK_PATH = "/path/to/shared/workdir"
+
+DEFAULT_INCLUDE_EXTS = {".py", ".sh"}
+
+# Directories to skip entirely (both sides)
+DEFAULT_EXCLUDE_DIR_GLOBS = [
+    ".git",
+    ".svn",
+    ".hg",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tox",
+    ".venv",
+    "venv",
+    ".idea",
+    ".vscode",
+    "node_modules",
+    "dist",
+    "build",
+    "target",
+    ".gradle",
+    ".terraform",
+    ".terragrunt-cache",
+    ".eggs",
+    "*.egg-info",
+]
+
+# File globs to exclude (both sides)
+DEFAULT_EXCLUDE_FILE_GLOBS = [
+    "*.pyc",
+    "*.pyo",
+    "*.pyd",
+    "*.so",
+    "*.o",
+    "*.a",
+    "*.obj",
+    "*.dll",
+    "*.dylib",
+    "*.class",
+    "*.jar",
+    "*.war",
+    "*.ear",
+    "*.iml",
+    "*.ipr",
+    "*.iws",
+    "*.swp",
+    "*.swo",
+    "*.tmp",
+    "*.temp",
+    "*.bak",
+    "*.old",
+    "*.orig",
+    "*.rej",
+    "*~",
+    ".*.swp",
+    ".DS_Store",
+    "Thumbs.db",
+    "Desktop.ini",
+    "#*#",
+    "._*",
+]
+
+# Regexes to exclude "dated" or auto-generated filename patterns.
+# Examples it will exclude:
+#   foo_20240131.log, foo-2024-01-31.txt, dump_2024-01-31_113045.sql, report20240131.csv
+DEFAULT_EXCLUDE_REGEXES = [
+    # YYYY-MM-DD (optionally followed by time)
+    r".*\b(20\d{2})[-_](0[1-9]|1[0-2])[-_](0[1-9]|[12]\d|3[01])\b.*",
+    # YYYYMMDD
+    r".*\b(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\b.*",
+    # timestamps like 2024-01-31_113045 or 20240131-113045
+    r".*\b(20\d{2})[-_]?(0[1-9]|1[0-2])[-_]?(0[1-9]|[12]\d|3[01])[-_T ]?([01]\d|2[0-3])[:_-]?[0-5]\d([:_-]?[0-5]\d)?\b.*",
+]
+
+DEFAULT_HASH_ALGO = "sha256"
+HASH_CHUNK_SIZE = 1024 * 1024  # 1 MiB
+
+
+# --------- Data structures ---------
+@dataclass(frozen=True)
+class FileRec:
+    rel: str
+    abs_path: Path
+    size: int
+
+
+# --------- Helpers ---------
+def _split_csvish(values: Optional[Sequence[str]]) -> List[str]:
+    if not values:
+        return []
+    out: List[str] = []
+    for v in values:
+        if v is None:
+            continue
+        parts = re.split(r"[,\s]+", v.strip())
+        out.extend([p for p in parts if p])
+    return out
+
+
+def normalize_exts(ext_args: Optional[Sequence[str]]) -> Set[str]:
+    exts = set()
+    for item in _split_csvish(ext_args):
+        item = item.strip()
+        if not item:
+            continue
+        if not item.startswith("."):
+            item = "." + item
+        exts.add(item.lower())
+    return exts
+
+
+def compile_regexes(patterns: Sequence[str]) -> List[re.Pattern]:
+    compiled = []
+    for p in patterns:
+        compiled.append(re.compile(p))
+    return compiled
+
+
+def hash_file(path: Path, algo: str) -> str:
+    h = hashlib.new(algo)
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(HASH_CHUNK_SIZE)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def relpath_posix(path: Path, root: Path) -> str:
+    rel = path.relative_to(root)
+    # Normalize to forward slashes so output is stable across platforms.
+    return rel.as_posix()
+
+
+def match_any_glob(name: str, globs: Sequence[str]) -> bool:
+    for g in globs:
+        if fnmatch.fnmatch(name, g):
+            return True
+    return False
+
+
+def match_any_regex(text: str, regexes: Sequence[re.Pattern]) -> bool:
+    for r in regexes:
+        if r.match(text):
+            return True
+    return False
+
+
+def should_skip_dir(dir_name: str, exclude_dir_globs: Sequence[str]) -> bool:
+    return match_any_glob(dir_name, exclude_dir_globs)
+
+
+def should_consider_file(
+    rel_posix: str,
+    file_name: str,
+    include_exts: Set[str],
+    include_globs: Sequence[str],
+    exclude_file_globs: Sequence[str],
+    exclude_regexes: Sequence[re.Pattern],
+) -> bool:
+    # exclude by file glob (name-based)
+    if match_any_glob(file_name, exclude_file_globs):
+        return False
+
+    # exclude by regex (applied to full relative posix path)
+    if match_any_regex(rel_posix, exclude_regexes):
+        return False
+
+    # include logic:
+    #  - if include globs provided, OR them with extension rule
+    if include_globs:
+        if match_any_glob(rel_posix, include_globs) or match_any_glob(file_name, include_globs):
+            return True
+
+    # default include by extension
+    ext = Path(file_name).suffix.lower()
+    return ext in include_exts
+
+
+def build_index(
+    root: Path,
+    include_exts: Set[str],
+    include_globs: Sequence[str],
+    exclude_dir_globs: Sequence[str],
+    exclude_file_globs: Sequence[str],
+    exclude_regexes: Sequence[re.Pattern],
+    follow_symlinks: bool,
+) -> Dict[str, FileRec]:
+    index: Dict[str, FileRec] = {}
+
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=follow_symlinks):
+        dpath = Path(dirpath)
+
+        # Prune directories in-place to avoid walking into junk.
+        pruned = []
+        for dn in dirnames:
+            if should_skip_dir(dn, exclude_dir_globs):
+                pruned.append(dn)
+        if pruned:
+            dirnames[:] = [dn for dn in dirnames if dn not in pruned]
+
+        for fn in filenames:
+            p = dpath / fn
+            try:
+                if not p.is_file():
+                    continue
+                rel = relpath_posix(p, root)
+
+                if not should_consider_file(
+                    rel_posix=rel,
+                    file_name=fn,
+                    include_exts=include_exts,
+                    include_globs=include_globs,
+                    exclude_file_globs=exclude_file_globs,
+                    exclude_regexes=exclude_regexes,
+                ):
+                    continue
+
+                st = p.stat()
+                index[rel] = FileRec(rel=rel, abs_path=p, size=st.st_size)
+            except (OSError, PermissionError):
+                # Skip unreadable entries but keep going.
+                continue
+
+    return index
+
+
+def compare_indexes(
+    repo_idx: Dict[str, FileRec],
+    work_idx: Dict[str, FileRec],
+    algo: str,
+    quick: bool,
+) -> Tuple[List[str], List[str], List[str]]:
+    repo_set = set(repo_idx.keys())
+    work_set = set(work_idx.keys())
+
+    removed = sorted(repo_set - work_set)
+    added = sorted(work_set - repo_set)
+
+    common = sorted(repo_set & work_set)
+    modified: List[str] = []
+
+    # Compare content for common paths
+    for rel in common:
+        r = repo_idx[rel]
+        w = work_idx[rel]
+
+        # Quick mode: treat size difference as modified; equal size treated as "same"
+        # (fast but can miss same-size edits).
+        if quick:
+            if r.size != w.size:
+                modified.append(rel)
+            continue
+
+        # Normal mode: hash compare (accurate)
+        if r.size != w.size:
+            modified.append(rel)
+            continue
+
+        try:
+            rh = hash_file(r.abs_path, algo)
+            wh = hash_file(w.abs_path, algo)
+            if rh != wh:
+                modified.append(rel)
+        except (OSError, PermissionError):
+            # If we can't read one side, assume modified so it gets surfaced.
+            modified.append(rel)
+
+    return modified, added, removed
+
+
+def write_text_report(
+    out_path: Optional[Path],
+    repo_root: Path,
+    work_root: Path,
+    include_exts: Set[str],
+    include_globs: Sequence[str],
+    excluded_summary: Dict[str, Sequence[str]],
+    modified: Sequence[str],
+    added: Sequence[str],
+    removed: Sequence[str],
+) -> None:
+    lines: List[str] = []
+    lines.append("WORKDIR DIFF REPORT")
+    lines.append(f"Repo: {repo_root}")
+    lines.append(f"Work: {work_root}")
+    lines.append("")
+    lines.append(f"Included extensions: {', '.join(sorted(include_exts)) if include_exts else '(none)'}")
+    if include_globs:
+        lines.append(f"Included globs: {', '.join(include_globs)}")
+    lines.append("")
+
+    lines.append("Exclusions (high level):")
+    lines.append(f"  Exclude dir globs:  {', '.join(excluded_summary['exclude_dir_globs'])}")
+    lines.append(f"  Exclude file globs: {', '.join(excluded_summary['exclude_file_globs'])}")
+    lines.append(f"  Exclude regexes:    {len(excluded_summary['exclude_regexes'])} pattern(s)")
+    lines.append("")
+
+    def section(title: str, items: Sequence[str]) -> None:
+        lines.append(f"{title} ({len(items)}):")
+        for p in items:
+            lines.append(f"  {p}")
+        lines.append("")
+
+    section("MODIFIED", modified)
+    section("ADDED", added)
+    section("REMOVED", removed)
+
+    # "Copy candidates" = what devs likely need to bring forward
+    copy_candidates = sorted(set(modified) | set(added))
+    section("COPY_CANDIDATES (ADDED + MODIFIED)", copy_candidates)
+
+    text = "\n".join(lines)
+    if out_path:
+        out_path.write_text(text, encoding="utf-8")
+    else:
+        print(text)
+
+
+def write_json_report(
+    out_path: Path,
+    modified: Sequence[str],
+    added: Sequence[str],
+    removed: Sequence[str],
+) -> None:
+    payload = {
+        "modified": list(modified),
+        "added": list(added),
+        "removed": list(removed),
+        "copy_candidates": sorted(set(modified) | set(added)),
+    }
+    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def write_rsync_filelist(
+    out_path: Path,
+    paths: Sequence[str],
+    null_terminated: bool,
+) -> None:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if null_terminated:
+        with out_path.open("wb") as f:
+            for p in paths:
+                f.write(p.encode("utf-8", errors="surrogateescape") + b"\0")
+    else:
+        out_path.write_text("\n".join(paths) + ("\n" if paths else ""), encoding="utf-8")
+
+
+# --------- CLI ---------
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(
+        description="Identify added/removed/modified files between a clean repo and a messy work directory (no detailed diffs)."
+    )
+    ap.add_argument("--repo", default=DEFAULT_REPO_PATH, help="Path to clean repo working tree")
+    ap.add_argument("--work", default=DEFAULT_WORK_PATH, help="Path to shared/messy work directory")
+    ap.add_argument(
+        "--ext",
+        action="append",
+        help="Extensions to include (comma/space separated). Default: py,sh. Example: --ext py,sh,sql",
+    )
+    ap.add_argument(
+        "--include-glob",
+        action="append",
+        default=[],
+        help="Additional include glob(s) (repeatable). Example: --include-glob '*.sql' --include-glob 'configs/*.yml'",
+    )
+    ap.add_argument(
+        "--exclude-dir-glob",
+        action="append",
+        default=[],
+        help="Extra directory glob(s) to exclude (repeatable). Example: --exclude-dir-glob '.cache'",
+    )
+    ap.add_argument(
+        "--exclude-file-glob",
+        action="append",
+        default=[],
+        help="Extra file glob(s) to exclude (repeatable). Example: --exclude-file-glob '*.log'",
+    )
+    ap.add_argument(
+        "--exclude-regex",
+        action="append",
+        default=[],
+        help="Extra exclude regex pattern(s) (repeatable). Applied to relative POSIX paths.",
+    )
+    ap.add_argument(
+        "--hash",
+        default=DEFAULT_HASH_ALGO,
+        help="Hash algorithm for content compare (default sha256). Any hashlib algo accepted (e.g., blake2b).",
+    )
+    ap.add_argument(
+        "--quick",
+        action="store_true",
+        help="Fast mode: only size compare (can miss same-size edits). Default is accurate hashing.",
+    )
+    ap.add_argument(
+        "--follow-symlinks",
+        action="store_true",
+        help="Follow symlinks while walking directories (default: no).",
+    )
+    ap.add_argument("--out", help="Write human-readable report to this path (default prints to stdout)")
+    ap.add_argument("--json", dest="json_out", help="Write JSON report to this path")
+    ap.add_argument(
+        "--rsync-filelist",
+        help="Write file list (COPY_CANDIDATES) suitable for rsync --files-from",
+    )
+    ap.add_argument(
+        "--null",
+        action="store_true",
+        help="When used with --rsync-filelist, write NUL-terminated entries (use rsync --from0).",
+    )
+    return ap.parse_args(argv)
+
+
+def main(argv: Sequence[str]) -> int:
+    ns = parse_args(argv)
+    repo_root = Path(ns.repo).expanduser().resolve()
+    work_root = Path(ns.work).expanduser().resolve()
+
+    if not repo_root.is_dir():
+        print(f"ERROR: repo path is not a directory: {repo_root}", file=sys.stderr)
+        return 2
+    if not work_root.is_dir():
+        print(f"ERROR: work path is not a directory: {work_root}", file=sys.stderr)
+        return 2
+
+    include_exts = normalize_exts(ns.ext)
+    if not include_exts:
+        include_exts = set(DEFAULT_INCLUDE_EXTS)
+
+    exclude_dir_globs = DEFAULT_EXCLUDE_DIR_GLOBS + ns.exclude_dir_glob
+    exclude_file_globs = DEFAULT_EXCLUDE_FILE_GLOBS + ns.exclude_file_glob
+    exclude_regexes = compile_regexes(DEFAULT_EXCLUDE_REGEXES + ns.exclude_regex)
+
+    # Build indexes
+    repo_idx = build_index(
+        root=repo_root,
+        include_exts=include_exts,
+        include_globs=ns.include_glob,
+        exclude_dir_globs=exclude_dir_globs,
+        exclude_file_globs=exclude_file_globs,
+        exclude_regexes=exclude_regexes,
+        follow_symlinks=ns.follow_symlinks,
+    )
+    work_idx = build_index(
+        root=work_root,
+        include_exts=include_exts,
+        include_globs=ns.include_glob,
+        exclude_dir_globs=exclude_dir_globs,
+        exclude_file_globs=exclude_file_globs,
+        exclude_regexes=exclude_regexes,
+        follow_symlinks=ns.follow_symlinks,
+    )
+
+    modified, added, removed = compare_indexes(repo_idx, work_idx, algo=ns.hash, quick=ns.quick)
+
+    excluded_summary = {
+        "exclude_dir_globs": exclude_dir_globs,
+        "exclude_file_globs": exclude_file_globs,
+        "exclude_regexes": [r.pattern for r in exclude_regexes],
+    }
+
+    out_path = Path(ns.out).expanduser().resolve() if ns.out else None
+    write_text_report(
+        out_path=out_path,
+        repo_root=repo_root,
+        work_root=work_root,
+        include_exts=include_exts,
+        include_globs=ns.include_glob,
+        excluded_summary=excluded_summary,
+        modified=modified,
+        added=added,
+        removed=removed,
+    )
+
+    if ns.json_out:
+        json_path = Path(ns.json_out).expanduser().resolve()
+        write_json_report(json_path, modified, added, removed)
+
+    if ns.rsync_filelist:
+        # Only what devs likely need to carry forward
+        copy_candidates = sorted(set(modified) | set(added))
+        fl_path = Path(ns.rsync_filelist).expanduser().resolve()
+        write_rsync_filelist(fl_path, copy_candidates, null_terminated=ns.null)
+
+        # Print a suggested command (does not execute)
+        old_dir = str(work_root) + ".old"
+        print("Suggested rsync command after you rename the work directory and recreate it clean:")
+        if ns.null:
+            print(f"  rsync -av --from0 --files-from='{fl_path}' '{old_dir}/' '{work_root}/'")
+        else:
+            print(f"  rsync -av --files-from='{fl_path}' '{old_dir}/' '{work_root}/'")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
+```
+
+
 ## Find stale 2
 ```bash
 #!/usr/bin/env bash
