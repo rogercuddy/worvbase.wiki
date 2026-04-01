@@ -1,9 +1,8 @@
 
-
-
 # VSCode
 
 ## settings.json
+
 ```json
 {
   "vim.useCtrlKeys": true,
@@ -40,6 +39,41 @@
   ],
 
   "vim.normalModeKeyBindingsNonRecursive": [
+      {
+    "before": ["<leader>", "s", "e"],
+    "commands": [
+      "workbench.view.explorer",
+      "outline.collapseAll"
+    ]
+  },
+  {
+    "before": ["<leader>", "s", "o"],
+    "commands": [
+      "outline.focus",
+      "workbench.files.action.collapseExplorerFolders"
+    ]
+  },
+  {
+    "before": ["<leader>", "s", "c"],
+    "commands": [
+      "workbench.files.action.collapseExplorerFolders",
+      "outline.collapseAll"
+    ]
+  },
+  {
+    "before": ["<leader>", "s", "t"],
+    "commands": [
+      "workbench.action.toggleSidebarVisibility"
+    ]
+  },
+  {
+    "before": ["<leader>", "s", "r"],
+    "commands": [
+      "workbench.files.action.showActiveFileInExplorer"
+    ]
+  },
+
+
     {
       "before": ["<leader>", "w"],
       "commands": ["workbench.action.files.save"]
@@ -209,6 +243,7 @@
 ```
 
 ## keybindings.json
+
 ```json
 [
   {
