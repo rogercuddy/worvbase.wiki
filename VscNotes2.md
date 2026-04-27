@@ -1,4 +1,4 @@
-# GML-5.1 Mastering the VSCode Terminal: An In-Depth Guide for Experienced Developers
+# Alt-1 (glm51) Mastering the VSCode Terminal: An In-Depth Guide for Experienced Developers
 
 As an experienced developer transitioning to Visual Studio Code, you already know your way around a CLI. You don't need to be taught what a shell is; you need to know how VSCode abstracts, configures, and occasionally fights with your shell.
 

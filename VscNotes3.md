@@ -1,6 +1,8 @@
-# DS-3.2 Integrated Terminal
+# Alt-2 VscNotes3 (DS32)
 
-## Table of Contents
+
+
+## Integrated Terminal Table of Contents
 
 1. [The Integrated Terminal: An Overview for Power Users](#1-the-integrated-terminal-an-overview-for-power-users)
     - [1.1 Opening the Terminal](#11-opening-the-terminal)
@@ -438,4 +440,68 @@ To ensure a consistent, efficient development environment, run through this chec
 - [ ] **Set a Default Terminal Profile (optional):** If you need a specific shell for this project (e.g., WSL), define the profile in the project's `.vscode/settings.json`.
 - [ ] **Set Workspace Folder Environment Variables (optional):** If the project requires special environment variables, add them via `terminal.integrated.env.*` in `.vscode/settings.json`.
 - [ ] **Test Key Extensions:** Run a simple task or test script to ensure extensions like Jupyter or Docker are working correctly and interacting with the intended terminal environment.
+
+## Task Notes
+
+### Variables that can be used
+
+Here is a complete reference of all the predefined variables supported in VS Code for use in `tasks.json` and `launch.json` files:
+
+| Variable | Description | Example Value* |
+| :--- | :--- | :--- |
+| **Workspace & File** | | |
+| `${workspaceFolder}` | The path of the folder opened in VS Code | `/home/user/your-project` |
+| `${workspaceFolderBasename}` | The name of the opened folder without any slashes | `your-project` |
+| `${file}` | The current opened file | `/home/user/your-project/folder/file.ext` |
+| `${fileWorkspaceFolder}` | The workspace folder path of the currently opened file | `/home/user/your-project` |
+| `${relativeFile}` | The current opened file relative to `workspaceFolder` | `folder/file.ext` |
+| `${relativeFileDirname}` | The current opened file's directory name relative to `workspaceFolder` | `folder` |
+| `${fileBasename}` | The current opened file's basename (full name with extension) | `file.ext` |
+| `${fileBasenameNoExtension}` | The current opened file's basename without the file extension | `file` |
+| `${fileDirname}` | The current opened file's directory name (absolute path) | `/home/user/your-project/folder` |
+| `${fileDirnameBasename}` | The current opened file's folder name | `folder` |
+| `${fileExtname}` | The current opened file's extension | `.ext` |
+| **Editor & System** | | |
+| `${lineNumber}` | The current selected line number in the active file | `42` |
+| `${columnNumber}` | The current selected column number in the active file | `12` |
+| `${selectedText}` | The current selected text in the active file | `selected code` |
+| `${cwd}` | The task runner's current working directory on startup | `/home/user` |
+| `${execPath}` | The path to the running VS Code executable | `/usr/bin/code` |
+| `${pathSeparator}` | Character used by the OS to separate file path components | `/` (macOS/Linux), `\` (Windows) |
+| `${/}` | Shorthand for `${pathSeparator}` | `/` or `\` |
+| `${userHome}` | Path of the user's home folder | `/home/user` |
+| **Advanced & Custom** | | |
+| `${env:<variableName>}` | Reference an environment variable | `${env:USERNAME}` |
+| `${config:<settingName>}` | Reference a VS Code configuration setting | `${config:editor.fontSize}` |
+| `${command:<commandID>}` | Execute a VS Code command and use its string result | `${command:extension.pickNodeProcess}` |
+| `${input:<variableID>}` | Use an input variable defined in the `inputs` section | `${input:userPrompt}` |
+
+*Example values assume a file located at `/home/user/your-project/folder/file.ext` with the workspace opened at `/home/user/your-project`.
+
+### 🔍 How to Use These Variables
+
+You can use these variables in your `tasks.json` and `launch.json` files. For example, to run a task on the currently open file:
+
+```json
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Process Current File",
+            "type": "shell",
+            "command": "python",
+            "args": ["${file}"]
+        }
+    ]
+}
+```
+
+### 💡 Pro Tips
+
+- **IntelliSense Support**: Inside `tasks.json` or `launch.json`, start typing `${` and IntelliSense will show you all available variables.
+- **Multi-root Workspaces**: In a multi-root workspace, you can scope variables to a specific folder using a colon, like `${workspaceFolder:Client}`.
+- **Platform Portability**: Use `${pathSeparator}` or `${/}` instead of hardcoding `/` or `\` to make your configurations work across Windows, macOS, and Linux.
+
+I hope this complete list helps you configure your VS Code tasks and debugger more effectively. Let me know if you have any other questions about using these variables!
+
 

@@ -1,8 +1,11 @@
-# Son-4.6 Setting Up the VSCode Terminal: A Complete Guide for Experienced Developers
+# Setting Up the VSCode Terminal: A Complete Guide for Experienced Developers
 
+[Settings TOC](#Terminal-Table-of-Contents )  
+[Variables that can be used in tasks](#variables-that-can-be-used-in-tasks)  
+[Tasks TOC](#vscode-tasks-table-of-contents)  
 ---
 
-## Table of Contents
+## Terminal Table of Contents
 
 1. [Understanding VSCode's Integrated Terminal](#1-understanding-vscodes-integrated-terminal)
 2. [Terminal Profiles and Shell Selection](#2-terminal-profiles-and-shell-selection)
@@ -1216,3 +1219,2171 @@ The following is a composite `settings.json` showing well-considered defaults fo
   "python.envFile": "${workspaceFolder}/.env"
 }
 ```
+
+## Guide to Tasks
+
+
+
+
+## Variables that can be used in tasks
+
+Here is a complete reference of all the predefined variables supported in VS Code for use in `tasks.json` and `launch.json` files:
+
+| Variable | Description | Example Value* |
+| :--- | :--- | :--- |
+| **Workspace & File** | | |
+| `${workspaceFolder}` | The path of the folder opened in VS Code | `/home/user/your-project` |
+| `${workspaceFolderBasename}` | The name of the opened folder without any slashes | `your-project` |
+| `${file}` | The current opened file | `/home/user/your-project/folder/file.ext` |
+| `${fileWorkspaceFolder}` | The workspace folder path of the currently opened file | `/home/user/your-project` |
+| `${relativeFile}` | The current opened file relative to `workspaceFolder` | `folder/file.ext` |
+| `${relativeFileDirname}` | The current opened file's directory name relative to `workspaceFolder` | `folder` |
+| `${fileBasename}` | The current opened file's basename (full name with extension) | `file.ext` |
+| `${fileBasenameNoExtension}` | The current opened file's basename without the file extension | `file` |
+| `${fileDirname}` | The current opened file's directory name (absolute path) | `/home/user/your-project/folder` |
+| `${fileDirnameBasename}` | The current opened file's folder name | `folder` |
+| `${fileExtname}` | The current opened file's extension | `.ext` |
+| **Editor & System** | | |
+| `${lineNumber}` | The current selected line number in the active file | `42` |
+| `${columnNumber}` | The current selected column number in the active file | `12` |
+| `${selectedText}` | The current selected text in the active file | `selected code` |
+| `${cwd}` | The task runner's current working directory on startup | `/home/user` |
+| `${execPath}` | The path to the running VS Code executable | `/usr/bin/code` |
+| `${pathSeparator}` | Character used by the OS to separate file path components | `/` (macOS/Linux), `\` (Windows) |
+| `${/}` | Shorthand for `${pathSeparator}` | `/` or `\` |
+| `${userHome}` | Path of the user's home folder | `/home/user` |
+| **Advanced & Custom** | | |
+| `${env:<variableName>}` | Reference an environment variable | `${env:USERNAME}` |
+| `${config:<settingName>}` | Reference a VS Code configuration setting | `${config:editor.fontSize}` |
+| `${command:<commandID>}` | Execute a VS Code command and use its string result | `${command:extension.pickNodeProcess}` |
+| `${input:<variableID>}` | Use an input variable defined in the `inputs` section | `${input:userPrompt}` |
+
+*Example values assume a file located at `/home/user/your-project/folder/file.ext` with the workspace opened at `/home/user/your-project`.
+
+### 🔍 How to Use These Variables
+
+You can use these variables in your `tasks.json` and `launch.json` files. For example, to run a task on the currently open file:
+
+```json
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Process Current File",
+            "type": "shell",
+            "command": "python",
+            "args": ["${file}"]
+        }
+    ]
+}
+```
+
+### 💡 Pro Tips
+
+- **IntelliSense Support**: Inside `tasks.json` or `launch.json`, start typing `${` and IntelliSense will show you all available variables.
+- **Multi-root Workspaces**: In a multi-root workspace, you can scope variables to a specific folder using a colon, like `${workspaceFolder:Client}`.
+- **Platform Portability**: Use `${pathSeparator}` or `${/}` instead of hardcoding `/` or `\` to make your configurations work across Windows, macOS, and Linux.
+
+I hope this complete list helps you configure your VS Code tasks and debugger more effectively. Let me know if you have any other questions about using these variables!Here is a complete reference of all the predefined variables supported in VS Code for use in `tasks.json` and `launch.json` files:
+
+| Variable | Description | Example Value* |
+| :--- | :--- | :--- |
+| **Workspace & File** | | |
+| `${workspaceFolder}` | The path of the folder opened in VS Code | `/home/user/your-project` |
+| `${workspaceFolderBasename}` | The name of the opened folder without any slashes | `your-project` |
+| `${file}` | The current opened file | `/home/user/your-project/folder/file.ext` |
+| `${fileWorkspaceFolder}` | The workspace folder path of the currently opened file | `/home/user/your-project` |
+| `${relativeFile}` | The current opened file relative to `workspaceFolder` | `folder/file.ext` |
+| `${relativeFileDirname}` | The current opened file's directory name relative to `workspaceFolder` | `folder` |
+| `${fileBasename}` | The current opened file's basename (full name with extension) | `file.ext` |
+| `${fileBasenameNoExtension}` | The current opened file's basename without the file extension | `file` |
+| `${fileDirname}` | The current opened file's directory name (absolute path) | `/home/user/your-project/folder` |
+| `${fileDirnameBasename}` | The current opened file's folder name | `folder` |
+| `${fileExtname}` | The current opened file's extension | `.ext` |
+| **Editor & System** | | |
+| `${lineNumber}` | The current selected line number in the active file | `42` |
+| `${columnNumber}` | The current selected column number in the active file | `12` |
+| `${selectedText}` | The current selected text in the active file | `selected code` |
+| `${cwd}` | The task runner's current working directory on startup | `/home/user` |
+| `${execPath}` | The path to the running VS Code executable | `/usr/bin/code` |
+| `${pathSeparator}` | Character used by the OS to separate file path components | `/` (macOS/Linux), `\` (Windows) |
+| `${/}` | Shorthand for `${pathSeparator}` | `/` or `\` |
+| `${userHome}` | Path of the user's home folder | `/home/user` |
+| **Advanced & Custom** | | |
+| `${env:<variableName>}` | Reference an environment variable | `${env:USERNAME}` |
+| `${config:<settingName>}` | Reference a VS Code configuration setting | `${config:editor.fontSize}` |
+| `${command:<commandID>}` | Execute a VS Code command and use its string result | `${command:extension.pickNodeProcess}` |
+| `${input:<variableID>}` | Use an input variable defined in the `inputs` section | `${input:userPrompt}` |
+
+*Example values assume a file located at `/home/user/your-project/folder/file.ext` with the workspace opened at `/home/user/your-project`.
+
+### 🔍 How to Use These Variables
+
+You can use these variables in your `tasks.json` and `launch.json` files. For example, to run a task on the currently open file:
+
+```json
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Process Current File",
+            "type": "shell",
+            "command": "python",
+            "args": ["${file}"]
+        }
+    ]
+}
+```
+
+### 💡 Pro Tips
+
+- **IntelliSense Support**: Inside `tasks.json` or `launch.json`, start typing `${` and IntelliSense will show you all available variables.
+- **Multi-root Workspaces**: In a multi-root workspace, you can scope variables to a specific folder using a colon, like `${workspaceFolder:Client}`.
+- **Platform Portability**: Use `${pathSeparator}` or `${/}` instead of hardcoding `/` or `\` to make your configurations work across Windows, macOS, and Linux.
+
+I hope this complete list helps you configure your VS Code tasks and debugger more effectively. Let me know if you have any other questions about using these variables!
+
+
+
+---
+
+## VSCode Tasks Table of Contents
+
+1. [Understanding Tasks in VSCode](#1-understanding-tasks-in-vscode)
+2. [The `tasks.json` File](#2-the-tasksjson-file)
+3. [Task Types](#3-task-types)
+4. [Complete Task Property Reference](#4-complete-task-property-reference)
+5. [The `presentation` Block](#5-the-presentation-block)
+6. [Shell Tasks In Depth](#6-shell-tasks-in-depth)
+7. [Running Shell Scripts](#7-running-shell-scripts)
+8. [Problem Matchers](#8-problem-matchers)
+9. [Task Groups](#9-task-groups)
+10. [Compound Tasks and Dependencies](#10-compound-tasks-and-dependencies)
+11. [Input Variables](#11-input-variables)
+12. [Background Tasks](#12-background-tasks)
+13. [Run Options and Instance Control](#13-run-options-and-instance-control)
+14. [Auto-Detected Tasks](#14-auto-detected-tasks)
+15. [Multi-Root Workspace Tasks](#15-multi-root-workspace-tasks)
+16. [Integrating Tasks with `launch.json`](#16-integrating-tasks-with-launchjson)
+17. [VSCode Variables Cheat Sheet](#17-vscode-variables-cheat-sheet)
+18. [Real-World Examples and Patterns](#18-real-world-examples-and-patterns)
+19. [Troubleshooting](#19-troubleshooting)
+
+---
+
+## 1. Understanding Tasks in VSCode
+
+A VSCode **task** is a named, configurable command that runs in the integrated terminal (or as a background process). Tasks exist to automate repetitive development operations — building, linting, testing, formatting, deploying — without leaving the editor.
+
+For developers coming from other editors or IDE environments, VSCode tasks occupy the same conceptual space as Makefile targets, npm scripts, or Rake tasks. The key differences are that tasks are defined in JSON, deeply integrated with the editor's UI, and have first-class access to editor state through a rich set of substitution variables.
+
+### Why Use Tasks Instead of Just Typing Commands?
+
+The case for tasks over ad-hoc terminal commands becomes clear when you consider what tasks provide:
+
+- **Reproducibility**: Tasks committed in `.vscode/tasks.json` mean every team member runs the same commands with the same flags and the same working directory.
+- **Problem matching**: Tasks can parse command output and populate the Problems panel with clickable errors that jump directly to the offending source line.
+- **Keyboard shortcuts**: Any task can be bound to a key, reducing context switches.
+- **Dependency chains**: Tasks can declare other tasks as dependencies, enabling ordered pipelines.
+- **Editor integration**: Tasks can be wired to the `preLaunchTask` hook in `launch.json`, so debugging automatically compiles or sets up the environment first.
+- **Variable substitution**: Tasks receive live editor state — the current file path, the selected text, the current line number — without any shell scripting to discover those values.
+
+### How Tasks Execute
+
+Tasks of type `shell` run their command inside a shell process spawned by VSCode, using whichever terminal profile is configured as the default (or an explicitly specified shell). The output appears in a dedicated terminal panel. Tasks of type `process` bypass the shell and spawn the executable directly, which is faster and avoids shell quoting complications but sacrifices shell features like pipes, redirects, and glob expansion.
+
+---
+
+## 2. The `tasks.json` File
+
+### Location
+
+Tasks are defined in `.vscode/tasks.json` inside your project folder. In a `.code-workspace` multi-root setup, you can also place tasks inside the workspace file's `tasks` block (covered in [Section 15](#15-multi-root-workspace-tasks)).
+
+The `.vscode/` directory should generally be committed to source control so that all contributors share the same task definitions. Keep secrets and machine-specific paths out of `tasks.json` by using environment variables and VSCode substitution variables rather than hard-coded values.
+
+### Creating the File
+
+The fastest way to create `tasks.json` is through the Command Palette:
+
+`Ctrl+Shift+P` → **Tasks: Configure Task** → **Create tasks.json file from template**
+
+VSCode will offer templates for common build systems (MSBuild, Maven, gulp, etc.). For shell and Python projects, choose **Others** to get a minimal starting template.
+
+Alternatively, create `.vscode/tasks.json` by hand — there is no magic initialization required.
+
+### Minimal Valid Structure
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": []
+}
+```
+
+The `"version": "2.0.0"` field is required and must be exactly this string. The older version `"0.1.0"` is deprecated and should not be used in new files.
+
+### A First Complete Example
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "say hello",
+      "type": "shell",
+      "command": "echo 'Hello from ${workspaceFolder}'",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    }
+  ]
+}
+```
+
+Run this with `Ctrl+Shift+P` → **Tasks: Run Task** → **say hello**.
+
+---
+
+## 3. Task Types
+
+The `type` property determines how VSCode executes the task's `command`.
+
+### `shell`
+
+The command string is passed to a shell for evaluation. This means you get full shell semantics: pipes, redirects, glob expansion, variable substitution, conditionals, and multi-statement commands joined with `&&`, `||`, or `;`.
+
+```json
+{
+  "type": "shell",
+  "command": "find . -name '*.py' | xargs pylint && echo 'Lint passed'"
+}
+```
+
+The shell used is the configured default terminal profile, unless overridden with `options.shell`.
+
+### `process`
+
+The `command` value is treated as an executable path and executed directly, bypassing the shell. Arguments in the `args` array are passed to the process without shell interpretation.
+
+```json
+{
+  "type": "process",
+  "command": "/usr/bin/python3",
+  "args": ["-m", "pytest", "${workspaceFolder}/tests", "-v"]
+}
+```
+
+This is strictly safer for arguments containing spaces or special characters because there is no shell interpolation step. However, you cannot use pipes, redirects, or shell built-ins.
+
+### `npm`, `grunt`, `gulp`, `jake`
+
+These are task provider types supplied by extensions or VSCode itself for specific ecosystems. They auto-detect scripts from config files (`package.json`, `Gruntfile.js`, etc.) and create tasks from them. For Python and shell projects you will rarely use these, but understanding they exist helps when a colleague's project loads unexpected tasks.
+
+---
+
+## 4. Complete Task Property Reference
+
+The following is a comprehensive reference for every property a task definition can contain.
+
+### Top-Level Task Properties
+
+| Property | Type | Required | Description |
+|---|---|---|---|
+| `label` | string | **yes** | The display name shown in menus and used by `dependsOn` references. Must be unique within the file. |
+| `type` | string | **yes** | Execution type: `"shell"`, `"process"`, or a task provider type. |
+| `command` | string | **yes** | The command to execute, or the path to the executable. |
+| `args` | string[] | no | Array of arguments passed to the command. Preferred over embedding args in `command` for type `process`. Also valid for `shell` (appended after the command string). |
+| `group` | string or object | no | Assigns the task to a group (`build`, `test`, `none`, `clean`). Use object form to set as default. |
+| `presentation` | object | no | Controls terminal panel behavior. See [Section 5](#5-the-presentation-block). |
+| `options` | object | no | Shell, environment, and working directory overrides. |
+| `problemMatcher` | string, object, or array | no | Pattern(s) for parsing output into editor diagnostics. See [Section 8](#8-problem-matchers). |
+| `dependsOn` | string or string[] | no | Labels of tasks that must complete before this task runs. |
+| `dependsOrder` | string | no | `"parallel"` (default) or `"sequence"` — controls whether `dependsOn` tasks run together or in order. |
+| `runOptions` | object | no | Controls re-run behavior, trigger conditions, and instance limits. See [Section 13](#13-run-options-and-instance-control). |
+| `isBackground` | boolean | no | If `true`, signals that the task runs indefinitely (a watcher). Required for background task problem matchers. |
+| `promptOnClose` | boolean | no | If `true`, prompts the user when closing VSCode while this background task is running. |
+| `detail` | string | no | A secondary description shown in the task picker UI beneath the label. |
+
+### The `options` Object
+
+```json
+{
+  "options": {
+    "cwd": "${workspaceFolder}/src",
+    "env": {
+      "MY_VAR": "some-value",
+      "DEBUG": "true",
+      "PATH": "${env:HOME}/.local/bin:${env:PATH}"
+    },
+    "shell": {
+      "executable": "/bin/bash",
+      "args": ["-l", "-c"]
+    }
+  }
+}
+```
+
+`cwd` sets the working directory for the task's process. Defaults to `${workspaceFolder}`.
+
+`env` is merged into the shell's environment. Values here override inherited environment variables. Set a value to `null` to explicitly unset an inherited variable.
+
+`shell` overrides the shell used for this specific task, independent of the default terminal profile. The `executable` is the path to the shell binary. The `args` are the arguments passed to the shell before the command string — for bash and zsh, `["-c"]` passes the command as a string argument; `["-l", "-c"]` additionally sources the login startup files.
+
+---
+
+## 5. The `presentation` Block
+
+The `presentation` object controls how the task uses the terminal panel. These settings have a large impact on workflow comfort.
+
+```json
+{
+  "presentation": {
+    "echo": true,
+    "reveal": "always",
+    "revealProblems": "onProblem",
+    "focus": false,
+    "panel": "shared",
+    "showReuseMessage": false,
+    "clear": true,
+    "close": false,
+    "group": "my-group"
+  }
+}
+```
+
+### `echo`
+
+**Type:** `boolean` | **Default:** `true`
+
+Whether VSCode prints the command being run into the terminal before executing it. Set to `false` for cleaner output, especially in multi-step compound tasks.
+
+### `reveal`
+
+**Type:** `"always" | "silent" | "never"` | **Default:** `"always"`
+
+- `"always"` — the terminal panel is shown and brought to front whenever the task runs.
+- `"silent"` — the panel is shown only if the task produces output that matches a problem matcher pattern; otherwise it stays hidden.
+- `"never"` — the panel is never revealed automatically, even if the task fails. Useful for background utility tasks.
+
+### `revealProblems`
+
+**Type:** `"onProblem" | "never" | "always"` | **Default:** `"never"`
+
+Controls whether the Problems panel (not the terminal panel) is revealed when the task produces diagnostics. Set to `"onProblem"` to automatically jump to the Problems panel when errors are detected.
+
+### `focus`
+
+**Type:** `boolean` | **Default:** `false`
+
+Whether the terminal panel steals keyboard focus when revealed. `false` lets you start a task without losing focus on your editor. Set to `true` for interactive tasks where you need to provide input immediately.
+
+### `panel`
+
+**Type:** `"shared" | "dedicated" | "new"` | **Default:** `"shared"`
+
+- `"shared"` — the task reuses an existing terminal panel; output from multiple tasks is interleaved. This is fine for one-shot commands.
+- `"dedicated"` — VSCode maintains one terminal panel that is exclusively for this task. It is reused on subsequent runs but not shared with other tasks.
+- `"new"` — a brand new terminal is created every time the task runs. Can accumulate many terminal instances over the course of a work session.
+
+For most build and test tasks, `"dedicated"` combined with `"clear": true` provides the cleanest experience: you always see only the latest run's output in a consistent panel.
+
+### `showReuseMessage`
+
+**Type:** `boolean` | **Default:** `true`
+
+Controls whether VSCode shows the message "Terminal will be reused by tasks, press any key to close it." at the bottom of a completed task's terminal. Set to `false` to suppress this message.
+
+### `clear`
+
+**Type:** `boolean` | **Default:** `false`
+
+Whether to clear the terminal before each task run. Highly recommended for `"dedicated"` panel tasks to avoid confusion between runs.
+
+### `close`
+
+**Type:** `boolean` | **Default:** `false`
+
+Whether to close the terminal automatically when the task exits successfully. Useful for very short utility tasks where you don't need to inspect output.
+
+### `group` (presentation group)
+
+**Type:** `string`
+
+Groups task terminals under a shared panel heading in the terminal tabs list. Unrelated to the task execution group. This is purely a visual grouping for the terminal tabs UI.
+
+---
+
+## 6. Shell Tasks In Depth
+
+Understanding how VSCode constructs and executes shell commands is essential for writing tasks that behave predictably.
+
+### How the Command Is Assembled
+
+For a `shell` type task, VSCode combines `command` and `args` into a single string and passes it to the shell. The assembly depends on the platform:
+
+- On Unix, the shell is invoked as `sh -c "COMMAND ARGS"` (or the configured shell with its configured args).
+- On Windows with PowerShell, the command is wrapped as `powershell -Command "COMMAND ARGS"`.
+
+When you use the `args` array with a shell task, VSCode must quote arguments before passing them. The quoting strategy is controlled by:
+
+```json
+{
+  "args": [
+    { "value": "path/with spaces/file.py", "quoting": "strong" }
+  ]
+}
+```
+
+The `quoting` property for an argument can be:
+- `"weak"` — wraps in double quotes (allows variable expansion inside the argument)
+- `"strong"` — wraps in single quotes (no expansion; treated as a literal string)
+- `"escape"` — escapes special characters with a backslash (or backtick on PowerShell)
+
+When you pass plain strings in `args`, VSCode applies the shell's default quoting, which may not handle spaces correctly. For paths or arguments that may contain spaces, use the object form.
+
+### Choosing Between `command` with Embedded Args vs Separate `args`
+
+For `shell` tasks running complex pipelines, it's often cleaner to put everything in `command`:
+
+```json
+{
+  "type": "shell",
+  "command": "cd ${workspaceFolder}/src && source ../.venv/bin/activate && python -m pytest tests/ -v --tb=short 2>&1 | tee /tmp/test-output.log"
+}
+```
+
+For `process` tasks, or for `shell` tasks with simple commands where you want clear argument separation:
+
+```json
+{
+  "type": "process",
+  "command": "${workspaceFolder}/.venv/bin/pytest",
+  "args": [
+    "${workspaceFolder}/tests",
+    "-v",
+    "--tb=short",
+    "-k", "${input:testFilter}"
+  ]
+}
+```
+
+### Overriding the Shell for a Single Task
+
+The default shell is determined by your terminal profile settings. You can override it per-task using `options.shell`. This is important when a task uses bash-specific syntax but your default profile is zsh (or vice versa), and critical on cross-platform projects:
+
+```json
+{
+  "label": "bash-specific task",
+  "type": "shell",
+  "command": "source .venv/bin/activate && [[ -f .env ]] && set -a && source .env && set +a && python app.py",
+  "options": {
+    "shell": {
+      "executable": "/bin/bash",
+      "args": ["-l", "-c"]
+    }
+  }
+}
+```
+
+The `args` array here becomes the flags passed to the shell before the command. For bash and zsh, `["-c"]` is the minimum required (the `-c` flag tells the shell that the next argument is the command string to execute). Adding `-l` sources login startup files, which is usually needed to ensure tools like `python`, `node`, `cargo`, etc., are on `PATH`.
+
+### Multi-Line Commands
+
+For complex tasks, embedding a long pipeline in a JSON string becomes hard to read. Use an array for the command to break across lines — VSCode joins the array elements with newlines before passing to the shell:
+
+```json
+{
+  "label": "build and test",
+  "type": "shell",
+  "command": [
+    "set -e",
+    "echo '--- Building ---'",
+    "make build",
+    "echo '--- Running Tests ---'",
+    "make test",
+    "echo '--- Done ---'"
+  ],
+  "options": {
+    "shell": {
+      "executable": "/bin/bash",
+      "args": ["-c"]
+    }
+  }
+}
+```
+
+> **Note:** When `command` is an array, VSCode joins the elements with newlines and passes the result as a single string to `shell -c`. This only works correctly if your shell treats newlines as command separators (bash and zsh do). The `set -e` at the start ensures the whole block fails fast on the first error.
+
+---
+
+## 7. Running Shell Scripts
+
+Running a shell script file from a task is one of the most common patterns, especially for build systems that predate VSCode or that need to be runnable both from the editor and from CI pipelines.
+
+### Basic Script Execution
+
+```json
+{
+  "label": "run deploy script",
+  "type": "shell",
+  "command": "${workspaceFolder}/scripts/deploy.sh",
+  "options": {
+    "cwd": "${workspaceFolder}"
+  },
+  "presentation": {
+    "panel": "dedicated",
+    "reveal": "always",
+    "clear": true
+  }
+}
+```
+
+The script must be executable (`chmod +x scripts/deploy.sh`). If it may not be, invoke it explicitly through the shell:
+
+```json
+{
+  "command": "/bin/bash ${workspaceFolder}/scripts/deploy.sh"
+}
+```
+
+### Passing Arguments to Scripts
+
+Arguments can reference VSCode variables, making tasks highly contextual:
+
+```json
+{
+  "label": "process current file",
+  "type": "shell",
+  "command": "${workspaceFolder}/scripts/process.sh",
+  "args": [
+    "${file}",
+    "--output-dir", "${fileDirname}/output",
+    "--verbose"
+  ],
+  "options": {
+    "shell": {
+      "executable": "/bin/bash",
+      "args": ["-l", "-c"]
+    }
+  }
+}
+```
+
+Inside `process.sh`, `$1` receives the absolute path of the currently open file, and `$2` the `--output-dir` flag value.
+
+### Passing the Workspace Folder to a Script
+
+VSCode variables are not environment variables. Inside a script invoked by a task, `$workspaceFolder` will be empty unless you explicitly pass it. The cleanest approach is to pass it as an argument:
+
+```json
+{
+  "label": "setup environment",
+  "type": "shell",
+  "command": "/bin/bash ${workspaceFolder}/scripts/setup.sh ${workspaceFolder}"
+}
+```
+
+```bash
+#!/usr/bin/env bash
+# scripts/setup.sh
+WORKSPACE_DIR="$1"
+echo "Setting up in: ${WORKSPACE_DIR}"
+python3 -m venv "${WORKSPACE_DIR}/.venv"
+"${WORKSPACE_DIR}/.venv/bin/pip" install -r "${WORKSPACE_DIR}/requirements.txt"
+```
+
+Alternatively, set it as an environment variable via `options.env`:
+
+```json
+{
+  "options": {
+    "env": {
+      "WORKSPACE_DIR": "${workspaceFolder}",
+      "PROJECT_NAME": "${workspaceFolderBasename}"
+    }
+  }
+}
+```
+
+### Script with Sourced Virtual Environment
+
+A common pattern for Python projects: a task that activates the `.venv` and then runs a script, so the script has access to the project's installed packages:
+
+```json
+{
+  "label": "run with venv",
+  "type": "shell",
+  "command": "source ${workspaceFolder}/.venv/bin/activate && ${workspaceFolder}/scripts/run.sh",
+  "options": {
+    "shell": {
+      "executable": "/bin/bash",
+      "args": ["-l", "-c"]
+    },
+    "cwd": "${workspaceFolder}"
+  }
+}
+```
+
+Or, more explicitly, by invoking the venv's Python directly — which avoids needing to `source activate` at all:
+
+```json
+{
+  "label": "run python script",
+  "type": "process",
+  "command": "${workspaceFolder}/.venv/bin/python",
+  "args": ["${workspaceFolder}/scripts/run.py"],
+  "options": {
+    "cwd": "${workspaceFolder}"
+  }
+}
+```
+
+### Using `#!/usr/bin/env` and Script Shebangs
+
+When your task calls a script by path (not `bash script.sh`), the kernel reads the shebang line to determine the interpreter. This makes script portability the script's own concern rather than the task's:
+
+```bash
+#!/usr/bin/env bash       # Uses whatever bash is first on PATH
+#!/usr/bin/env python3    # Uses whatever python3 is first on PATH
+#!/usr/bin/env perl       # Uses whatever perl is first on PATH
+```
+
+For VSCode tasks that call such scripts, use the `process` type to avoid any shell quoting issues:
+
+```json
+{
+  "label": "run perl migration",
+  "type": "process",
+  "command": "${workspaceFolder}/bin/migrate.pl",
+  "args": ["--env", "development", "--dry-run"],
+  "options": {
+    "cwd": "${workspaceFolder}"
+  }
+}
+```
+
+### Collecting Script Output
+
+To capture script output to a log file while also displaying it:
+
+```json
+{
+  "label": "build with log",
+  "type": "shell",
+  "command": "${workspaceFolder}/scripts/build.sh 2>&1 | tee ${workspaceFolder}/build.log",
+  "options": {
+    "shell": {
+      "executable": "/bin/bash",
+      "args": ["-c"]
+    }
+  }
+}
+```
+
+---
+
+## 8. Problem Matchers
+
+Problem matchers are patterns that VSCode uses to parse task terminal output and create entries in the **Problems** panel. A problem matcher turns raw compiler or linter output into clickable editor diagnostics — clicking an entry opens the relevant file at the exact line.
+
+### Using a Built-In Problem Matcher
+
+VSCode and its extensions ship with many pre-defined problem matchers. Reference them by name:
+
+```json
+{
+  "label": "compile typescript",
+  "type": "shell",
+  "command": "tsc",
+  "problemMatcher": "$tsc"
+}
+```
+
+A selection of built-in problem matchers:
+
+| Name | Tool |
+|---|---|
+| `$tsc` | TypeScript compiler |
+| `$tsc-watch` | TypeScript compiler (watch mode) |
+| `$eslint-stylish` | ESLint (stylish formatter) |
+| `$eslint-compact` | ESLint (compact formatter) |
+| `$go` | Go compiler |
+| `$msCompile` | C# / MSBuild compiler |
+| `$lessCompile` | Less CSS compiler |
+| `$gulp-tsc` | Gulp TypeScript |
+| `$python` | Python (generic) |
+| `$jshint` | JSHint |
+| `$jshint-stylish` | JSHint (stylish formatter) |
+
+### Anatomy of a Custom Problem Matcher
+
+For tools without a built-in matcher (pylint, shellcheck, custom scripts), define one:
+
+```json
+{
+  "problemMatcher": {
+    "owner": "python",
+    "fileLocation": ["relative", "${workspaceFolder}"],
+    "pattern": {
+      "regexp": "^(.+):(\\d+):(\\d+):\\s+(warning|error|convention|refactor):\\s+(.+)$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "severity": 4,
+      "message": 5
+    }
+  }
+}
+```
+
+**`owner`** is a string identifier for the diagnostics category. Use a consistent name to group diagnostics together in the Problems panel. Setting it to `"python"` groups issues with other Python diagnostics.
+
+**`fileLocation`** tells VSCode how to resolve file paths found in the output. Options are:
+- `"absolute"` — paths in the output are already absolute.
+- `["relative", "${workspaceFolder}"]` — paths are relative to the given base directory.
+- `["autoDetect", "${workspaceFolder}"]` — VSCode tries absolute first, then falls back to relative.
+
+**`pattern`** is the core of the matcher. The `regexp` field is a JavaScript-compatible regular expression. The numeric fields (`file`, `line`, `column`, `severity`, `message`, `code`, `endLine`, `endColumn`) are capture group indices (1-based).
+
+### Multi-Line Problem Patterns
+
+Some tools output errors spanning multiple lines. Use a `pattern` array where the first element matches the first line and the last element is used for repeated matching:
+
+```json
+{
+  "problemMatcher": {
+    "owner": "python",
+    "fileLocation": ["relative", "${workspaceFolder}"],
+    "pattern": [
+      {
+        "regexp": "^(.+)$",
+        "message": 1
+      },
+      {
+        "regexp": "^\\s+File \"(.+)\", line (\\d+)",
+        "file": 1,
+        "line": 2
+      }
+    ]
+  }
+}
+```
+
+### Problem Matcher for pylint
+
+pylint's default output format:
+
+```
+src/mymodule.py:42:8: E0001 (syntax-error) Syntax error: ...
+```
+
+```json
+{
+  "problemMatcher": {
+    "owner": "pylint",
+    "fileLocation": ["relative", "${workspaceFolder}"],
+    "severity": "warning",
+    "pattern": {
+      "regexp": "^([^:]+):(\\d+):(\\d+):\\s+([CRWEF]\\d+)\\s+\\((.+)\\)\\s+(.+)$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "code": 4,
+      "message": 6
+    }
+  }
+}
+```
+
+### Problem Matcher for ShellCheck
+
+ShellCheck's `--format=gcc` output:
+
+```
+script.sh:14:5: warning: Double quote to prevent globbing ... [SC2086]
+```
+
+```json
+{
+  "problemMatcher": {
+    "owner": "shellcheck",
+    "fileLocation": ["relative", "${workspaceFolder}"],
+    "pattern": {
+      "regexp": "^([^:]+):(\\d+):(\\d+):\\s+(note|warning|error):\\s+(.+)$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "severity": 4,
+      "message": 5
+    }
+  }
+}
+```
+
+Task definition for the above:
+
+```json
+{
+  "label": "shellcheck",
+  "type": "shell",
+  "command": "shellcheck --format=gcc ${file}",
+  "problemMatcher": {
+    "owner": "shellcheck",
+    "fileLocation": ["relative", "${workspaceFolder}"],
+    "pattern": {
+      "regexp": "^([^:]+):(\\d+):(\\d+):\\s+(note|warning|error):\\s+(.+)$",
+      "file": 1,
+      "line": 2,
+      "column": 3,
+      "severity": 4,
+      "message": 5
+    }
+  }
+}
+```
+
+### Using Multiple Problem Matchers
+
+A task can apply multiple matchers simultaneously, useful when a script calls several tools:
+
+```json
+{
+  "problemMatcher": ["$pylint", "$eslint-stylish"]
+}
+```
+
+Or mix built-in and custom:
+
+```json
+{
+  "problemMatcher": [
+    "$python",
+    {
+      "owner": "myCustomTool",
+      "pattern": { ... }
+    }
+  ]
+}
+```
+
+### Severity Mapping
+
+The `severity` capture group value is mapped to VSCode severity levels. VSCode accepts the following strings (case-insensitive): `"error"`, `"warning"`, `"info"`, `"hint"`. If your tool uses non-standard severity names, transform the output in the task command before the problem matcher sees it:
+
+```bash
+mylinttool | sed 's/CRITICAL/error/g; s/WARN/warning/g'
+```
+
+---
+
+## 9. Task Groups
+
+Tasks can be assigned to named groups, which affects how they appear in certain UI flows and which keyboard shortcuts trigger them.
+
+### Group Names
+
+The valid group names are `"build"`, `"test"`, `"clean"`, and `"none"`.
+
+```json
+{
+  "group": "build"
+}
+```
+
+### Default Task in a Group
+
+Marking a task as the default for its group means it runs when you use the group's keyboard shortcut without being asked to choose:
+
+```json
+{
+  "group": {
+    "kind": "build",
+    "isDefault": true
+  }
+}
+```
+
+- `Ctrl+Shift+B` runs the default **build** task.
+- `Ctrl+Shift+P` → **Tasks: Run Test Task** runs the default **test** task.
+
+Only one task per group can be the default. If multiple tasks have `"isDefault": true` for the same group, VSCode will ask you to pick one to use as the default.
+
+### Organizing Build and Test Tasks
+
+A well-structured `tasks.json` for a Python project might use groups as follows:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "install dependencies",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/pip install -r requirements.txt",
+      "group": "build"
+    },
+    {
+      "label": "format code",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/black ${workspaceFolder}/src",
+      "group": "build"
+    },
+    {
+      "label": "lint",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/pylint ${workspaceFolder}/src",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": { ... }
+    },
+    {
+      "label": "run tests",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/pytest tests/ -v",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    }
+  ]
+}
+```
+
+---
+
+## 10. Compound Tasks and Dependencies
+
+Real workflows rarely consist of single isolated commands. VSCode's `dependsOn` property and compound task patterns let you build pipelines directly in `tasks.json`.
+
+### `dependsOn`
+
+A task can declare one or more tasks that must complete before it runs:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "clean",
+      "type": "shell",
+      "command": "rm -rf ${workspaceFolder}/dist ${workspaceFolder}/__pycache__"
+    },
+    {
+      "label": "build",
+      "type": "shell",
+      "command": "python setup.py build",
+      "dependsOn": "clean"
+    },
+    {
+      "label": "test",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/pytest tests/",
+      "dependsOn": "build"
+    },
+    {
+      "label": "CI pipeline",
+      "dependsOn": ["clean", "build", "test"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    }
+  ]
+}
+```
+
+### `dependsOrder`
+
+By default, all tasks listed in `dependsOn` run **in parallel**. To enforce a sequential order:
+
+```json
+{
+  "label": "sequential pipeline",
+  "dependsOn": ["clean", "install", "build", "test"],
+  "dependsOrder": "sequence"
+}
+```
+
+With `"sequence"`, VSCode waits for each dependency to complete successfully before starting the next. A failure in any step halts the chain.
+
+> **Important:** A "compound task" is simply a task that has only `dependsOn` and no `command` of its own. It acts as an orchestrator. If it has `dependsOrder: "sequence"`, it is a sequential pipeline. If it has `dependsOrder: "parallel"` (the default), all named tasks start simultaneously.
+
+### Parallel Fan-Out Pattern
+
+Run multiple independent linting checks in parallel, then gather results:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "lint:python",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/pylint src/",
+      "presentation": { "panel": "dedicated", "reveal": "silent" }
+    },
+    {
+      "label": "lint:shell",
+      "type": "shell",
+      "command": "find ${workspaceFolder}/scripts -name '*.sh' | xargs shellcheck",
+      "presentation": { "panel": "dedicated", "reveal": "silent" }
+    },
+    {
+      "label": "lint:all",
+      "dependsOn": ["lint:python", "lint:shell"],
+      "dependsOrder": "parallel",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": { "reveal": "silent" }
+    }
+  ]
+}
+```
+
+### Task Labels Must Be Unique
+
+Labels are used as identifiers in `dependsOn`. Duplicate labels in the same `tasks.json` cause undefined behavior — VSCode may pick either task, or prompt you to disambiguate. In multi-root workspaces, prefix labels with the folder name to avoid collisions: `"label": "api: build"`, `"label": "frontend: build"`.
+
+---
+
+## 11. Input Variables
+
+Input variables allow tasks to prompt the user for values at run time, parameterizing tasks without duplicating them.
+
+Inputs are defined in a top-level `inputs` array alongside `tasks`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [...],
+  "inputs": [...]
+}
+```
+
+Referenced in tasks with `${input:inputId}`.
+
+### `promptString` — Free-Text Input
+
+Presents a text input box to the user:
+
+```json
+{
+  "inputs": [
+    {
+      "id": "targetEnv",
+      "type": "promptString",
+      "description": "Target deployment environment",
+      "default": "staging"
+    }
+  ]
+}
+```
+
+```json
+{
+  "label": "deploy",
+  "type": "shell",
+  "command": "${workspaceFolder}/scripts/deploy.sh --env ${input:targetEnv}"
+}
+```
+
+The `description` appears in the input box header. `default` pre-populates the input field — the user can accept it with Enter or override it.
+
+**Passwords and secrets** — `promptString` supports `"password": true` to mask the input:
+
+```json
+{
+  "id": "dbPassword",
+  "type": "promptString",
+  "description": "Database password",
+  "password": true
+}
+```
+
+### `pickString` — Dropdown Selection
+
+Presents a quick-pick menu of predefined options:
+
+```json
+{
+  "inputs": [
+    {
+      "id": "logLevel",
+      "type": "pickString",
+      "description": "Log level",
+      "options": ["DEBUG", "INFO", "WARNING", "ERROR"],
+      "default": "INFO"
+    }
+  ]
+}
+```
+
+Options can be objects with separate labels and values:
+
+```json
+{
+  "id": "buildTarget",
+  "type": "pickString",
+  "description": "Build target",
+  "options": [
+    { "label": "Development (fast, no optimizations)", "value": "dev" },
+    { "label": "Staging (with asserts)", "value": "staging" },
+    { "label": "Production (fully optimized)", "value": "prod" }
+  ],
+  "default": "dev"
+}
+```
+
+### `command` — Dynamic Input from a VSCode Command
+
+Executes any registered VSCode command and uses its return value as the input variable's value. This is the most powerful input type because it can invoke extension-contributed commands that present custom UI.
+
+```json
+{
+  "id": "selectedFile",
+  "type": "command",
+  "command": "extension.pickFile",
+  "args": {
+    "rootFolder": "${workspaceFolder}",
+    "include": "**/*.py"
+  }
+}
+```
+
+A practical built-in use: use `workbench.action.terminal.sendSequence` inputs, or use an extension like **Task Buttons** or **Command Variable** (`rioj7.command-variable`) that exposes additional commands specifically for input variables:
+
+```json
+{
+  "id": "gitBranch",
+  "type": "command",
+  "command": "extension.commandvariable.shell.result",
+  "args": {
+    "command": "git rev-parse --abbrev-ref HEAD"
+  }
+}
+```
+
+### Combining Multiple Inputs
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "run migration",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python manage.py migrate --database ${input:dbTarget} ${input:migrationFlags}"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "dbTarget",
+      "type": "pickString",
+      "description": "Target database",
+      "options": ["default", "analytics", "reporting"],
+      "default": "default"
+    },
+    {
+      "id": "migrationFlags",
+      "type": "pickString",
+      "description": "Migration flags",
+      "options": [
+        { "label": "Normal run", "value": "" },
+        { "label": "Dry run (--run-syncdb)", "value": "--run-syncdb" },
+        { "label": "Fake (--fake)", "value": "--fake" }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## 12. Background Tasks
+
+A background task is a long-running process that stays alive — file watchers, dev servers, test runners in watch mode. VSCode needs special handling for these to avoid treating them as "hung" foreground tasks.
+
+### Marking a Task as Background
+
+```json
+{
+  "isBackground": true
+}
+```
+
+This tells VSCode not to wait for the task to exit before considering it "complete." Without this flag, any task that depends on a watcher will block forever.
+
+### Background Task Problem Matchers
+
+Background tasks need problem matchers with a `background` section that describes how to detect the "ready" state from the output:
+
+```json
+{
+  "label": "pytest watch",
+  "type": "shell",
+  "command": "${workspaceFolder}/.venv/bin/ptw -- -v --tb=short",
+  "isBackground": true,
+  "problemMatcher": {
+    "owner": "pytest",
+    "fileLocation": ["relative", "${workspaceFolder}"],
+    "pattern": {
+      "regexp": "^FAILED (.+)::(.+)$",
+      "file": 1,
+      "message": 2
+    },
+    "background": {
+      "activeOnStart": true,
+      "beginsPattern": "^={5,} test session starts",
+      "endsPattern": "^={5,} (\\d+ passed|\\d+ failed|\\d+ error)"
+    }
+  }
+}
+```
+
+The `background` section:
+- `activeOnStart` — if `true`, the task is considered to have already produced a "begins" signal when first started.
+- `beginsPattern` — regex matching a line in the output that indicates a new cycle has started (the linter/watcher is processing).
+- `endsPattern` — regex matching a line that indicates the current cycle is done. When this matches, VSCode refreshes the Problems panel.
+
+### Serving and Watching Together (Compound Background Task)
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "dev: api server",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/uvicorn app.main:app --reload --port 8000",
+      "isBackground": true,
+      "presentation": { "panel": "dedicated", "reveal": "silent" },
+      "problemMatcher": {
+        "owner": "uvicorn",
+        "pattern": { "regexp": "^$" },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^INFO:.*Started reloader",
+          "endsPattern": "^INFO:.*Application startup complete"
+        }
+      }
+    },
+    {
+      "label": "dev: test watch",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/ptw -- -v",
+      "isBackground": true,
+      "presentation": { "panel": "dedicated", "reveal": "silent" }
+    },
+    {
+      "label": "dev: start all",
+      "dependsOn": ["dev: api server", "dev: test watch"],
+      "dependsOrder": "parallel",
+      "group": { "kind": "build", "isDefault": true }
+    }
+  ]
+}
+```
+
+---
+
+## 13. Run Options and Instance Control
+
+The `runOptions` object controls task execution behavior beyond single-run invocation.
+
+```json
+{
+  "runOptions": {
+    "reevaluateOnRerun": true,
+    "runOn": "folderOpen",
+    "instanceLimit": 1
+  }
+}
+```
+
+### `reevaluateOnRerun`
+
+**Type:** `boolean` | **Default:** `true`
+
+When you use **Tasks: Rerun Last Task**, whether input variables and command variables are re-evaluated (prompting the user again) or the previous values are reused.
+
+Set to `false` for tasks where re-prompting on rerun is annoying (e.g., a build task where you want to use the same target without being asked each time):
+
+```json
+{
+  "runOptions": {
+    "reevaluateOnRerun": false
+  }
+}
+```
+
+### `runOn`
+
+**Type:** `"default" | "folderOpen"`
+
+`"folderOpen"` causes the task to run automatically when the workspace folder is opened. This is useful for starting development servers or background watchers:
+
+```json
+{
+  "label": "start dev server",
+  "type": "shell",
+  "command": "docker-compose up -d",
+  "isBackground": true,
+  "runOptions": {
+    "runOn": "folderOpen"
+  }
+}
+```
+
+> **Warning:** VSCode will ask for permission the first time a `"folderOpen"` task is encountered and remembers your answer per workspace. If you want to revoke permission, use `Ctrl+Shift+P` → **Tasks: Manage Automatic Tasks in Folder**.
+
+### `instanceLimit`
+
+**Type:** `number` | **Default:** `1`
+
+The maximum number of instances of this task that can run simultaneously. Setting to `2` or higher allows multiple instances, which is useful for tasks that operate on a specific file (like running a single test file) where you might want to kick off several in parallel.
+
+For build and deploy tasks, leave at `1` (the default) to prevent accidental double-invocation.
+
+---
+
+## 14. Auto-Detected Tasks
+
+VSCode's built-in task providers and extension-contributed providers scan your workspace for known build system files and auto-generate tasks from them. These tasks appear in the task picker alongside your manual `tasks.json` tasks.
+
+### Auto-Detection Sources
+
+| Build System | Config File | VSCode Behavior |
+|---|---|---|
+| npm | `package.json` | Auto-detects `scripts` section |
+| Gulp | `gulpfile.js` | Auto-detects tasks via Gulp API |
+| Grunt | `Gruntfile.js` | Auto-detects registered tasks |
+| Jake | `Jakefile` | Auto-detects tasks |
+| Make | `Makefile` | Detected by the **Makefile Tools** extension |
+
+### Controlling Auto-Detection
+
+Disable auto-detection globally to keep the task picker clean on projects that don't use a particular system:
+
+```json
+{
+  "typescript.tsc.autoDetect": "off",
+  "npm.autoDetect": "off",
+  "gulp.autoDetect": "off",
+  "grunt.autoDetect": "off"
+}
+```
+
+Or selectively disable per workspace by putting these settings in `.vscode/settings.json`.
+
+### Customizing Auto-Detected Tasks
+
+You can override the presentation and problem matcher of auto-detected tasks without fully redefining them by adding a matching entry to `tasks.json`. Match by `label` (using the format VSCode uses for the auto-detected task):
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "npm",
+      "script": "build",
+      "label": "npm: build",
+      "presentation": {
+        "panel": "dedicated",
+        "clear": true
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    }
+  ]
+}
+```
+
+---
+
+## 15. Multi-Root Workspace Tasks
+
+In a `.code-workspace` file, tasks can be defined at the workspace level (applying across all folders) or remain in each folder's `.vscode/tasks.json`.
+
+### Workspace-Level Tasks
+
+The `.code-workspace` file supports a `tasks` block:
+
+```json
+{
+  "folders": [
+    { "path": ".", "name": "Backend" },
+    { "path": "../frontend", "name": "Frontend" }
+  ],
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "start all",
+        "dependsOn": [
+          "Backend: run server",
+          "Frontend: dev server"
+        ],
+        "dependsOrder": "parallel"
+      }
+    ]
+  }
+}
+```
+
+Workspace-level tasks cannot use `${workspaceFolder}` unambiguously — use `${workspaceFolder:Backend}` or `${workspaceFolder:Frontend}` with the exact name from the `folders` array.
+
+### Folder-Scoped Tasks in Multi-Root Mode
+
+Each root folder's `.vscode/tasks.json` still works independently. In the task picker, tasks from different folders are distinguished by a folder prefix in the label: `Backend: run tests`, `Frontend: build`.
+
+When using `dependsOn` from a workspace-level task to reference a folder-level task, use the prefixed label: `"Backend: run tests"`.
+
+### Avoiding Label Collisions
+
+If two folders both define a task labeled `"build"`, VSCode will prefix them in the UI but they may still cause ambiguity in `dependsOn`. Adopt a naming convention within each folder's `tasks.json` that includes the service name:
+
+```json
+// backend/.vscode/tasks.json
+{
+  "label": "backend: build"
+}
+```
+
+```json
+// frontend/.vscode/tasks.json
+{
+  "label": "frontend: build"
+}
+```
+
+---
+
+## 16. Integrating Tasks with `launch.json`
+
+Tasks integrate with the debugger through the `preLaunchTask` and `postDebugTask` fields in `launch.json` configurations.
+
+### `preLaunchTask`
+
+Runs a named task before the debugger starts. If the task fails (exits with a non-zero code), the debug session is aborted:
+
+```json
+// .vscode/launch.json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Flask App",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/app.py",
+      "preLaunchTask": "install dependencies",
+      "env": {
+        "FLASK_ENV": "development"
+      }
+    }
+  ]
+}
+```
+
+The `"install dependencies"` task label must exactly match a label in `tasks.json`.
+
+### `postDebugTask`
+
+Runs after the debug session ends (regardless of whether it succeeded or was stopped manually):
+
+```json
+{
+  "name": "Debug with cleanup",
+  "type": "python",
+  "request": "launch",
+  "program": "${workspaceFolder}/main.py",
+  "preLaunchTask": "start docker services",
+  "postDebugTask": "stop docker services"
+}
+```
+
+### Compile-Before-Debug Pattern
+
+The most common use of `preLaunchTask` is ensuring code is compiled or prepared before debugging:
+
+```json
+// launch.json
+{
+  "preLaunchTask": "build"
+}
+```
+
+```json
+// tasks.json
+{
+  "label": "build",
+  "type": "shell",
+  "command": "python -m compileall ${workspaceFolder}/src",
+  "group": {
+    "kind": "build",
+    "isDefault": true
+  }
+}
+```
+
+### Handling Task Errors Before Debug
+
+If the `preLaunchTask` exits with a non-zero code, VSCode shows a dialog asking whether to debug anyway, abort, or show the task output. You can suppress this dialog and always abort on failure:
+
+```json
+// settings.json
+{
+  "debug.onTaskErrors": "abort"
+}
+```
+
+Valid values: `"debugAnyway"`, `"showErrors"`, `"abort"`, `"prompt"`.
+
+---
+
+## 17. VSCode Variables Cheat Sheet
+
+VSCode's variable substitution system is available in `tasks.json`, `launch.json`, `settings.json` (for some keys), and terminal profile definitions. Variables are resolved at task execution time, not when the file is parsed — meaning they reflect the editor's live state.
+
+---
+
+### Workspace and Folder Variables
+
+| Variable | Description | Example Value |
+|---|---|---|
+| `${workspaceFolder}` | Absolute path of the root folder opened in VSCode. In multi-root workspaces, resolves to the folder of the currently active file. | `/home/user/myproject` |
+| `${workspaceFolder:Name}` | Absolute path of the named root folder in a multi-root workspace. `Name` must match the `name` field in the `.code-workspace` file. | `/home/user/myproject` |
+| `${workspaceFolderBasename}` | The last path component of `${workspaceFolder}` (i.e., the folder's name without the leading path). | `myproject` |
+
+---
+
+### File Variables
+
+These variables reflect the currently active editor tab.
+
+| Variable | Description | Example Value |
+|---|---|---|
+| `${file}` | Absolute path of the currently open file. | `/home/user/myproject/src/main.py` |
+| `${fileWorkspaceFolder}` | The workspace folder that contains the currently open file. In multi-root workspaces, this may differ from `${workspaceFolder}`. | `/home/user/myproject` |
+| `${relativeFile}` | Path of the open file relative to `${workspaceFolder}`. | `src/main.py` |
+| `${relativeFileDirname}` | Directory of the open file relative to `${workspaceFolder}`. | `src` |
+| `${fileBasename}` | The filename portion of the open file's path including extension. | `main.py` |
+| `${fileBasenameNoExtension}` | The filename without the extension. | `main` |
+| `${fileExtname}` | The file extension including the leading dot. | `.py` |
+| `${fileDirname}` | Absolute path of the directory containing the open file. | `/home/user/myproject/src` |
+| `${fileDirnameBasename}` | The name of the directory containing the open file (just the folder name, not the full path). | `src` |
+
+---
+
+### Editor State Variables
+
+| Variable | Description | Example Value |
+|---|---|---|
+| `${lineNumber}` | The 1-based line number of the cursor in the active editor. | `42` |
+| `${selectedText}` | The currently selected text in the active editor. If no text is selected, this is an empty string. Multi-line selections are collapsed to a single line. | `my_function` |
+| `${columnNumber}` | The 1-based column number of the cursor. | `15` |
+
+---
+
+### Task and System Variables
+
+| Variable | Description | Example Value |
+|---|---|---|
+| `${cwd}` | The working directory at the time VSCode was launched, not the task's `cwd`. This is usually the directory from which `code` was invoked. | `/home/user` |
+| `${execPath}` | The absolute path to the VSCode executable binary. | `/usr/bin/code` |
+| `${defaultBuildTask}` | The label of the task currently designated as the default build task. | `build` |
+| `${pathSeparator}` | The OS-native path separator character. `/` on Unix, `\` on Windows. | `/` |
+| `${/}` | Shorthand alias for `${pathSeparator}`. | `/` |
+
+---
+
+### Environment Variable Reference
+
+| Syntax | Description | Example |
+|---|---|---|
+| `${env:VARNAME}` | Expands to the value of the named environment variable from the process environment at the time VSCode was launched. | `${env:HOME}` → `/home/user` |
+| `${env:PATH}` | The inherited `PATH` variable. Useful for extending it in `options.env`. | `/usr/local/bin:/usr/bin:/bin` |
+| `${env:USER}` | Current username. | `alice` |
+
+> **Note:** `${env:VARNAME}` resolves from the VSCode process environment, not from the shell's interactive environment. Variables set in `~/.bashrc` but not `~/.bash_profile` may not be present here.
+
+---
+
+### Configuration Variable Reference
+
+| Syntax | Description | Example |
+|---|---|---|
+| `${config:setting.name}` | Expands to the current value of a VSCode setting. The setting name uses dot notation. | `${config:python.defaultInterpreterPath}` |
+
+Example use: reference the currently selected interpreter path without hard-coding it in the task:
+
+```json
+{
+  "command": "${config:python.defaultInterpreterPath}",
+  "args": ["-m", "pytest"]
+}
+```
+
+---
+
+### Command Variable Reference
+
+| Syntax | Description |
+|---|---|
+| `${command:commandID}` | Executes a registered VSCode command synchronously and substitutes its return value. The command must return a string. |
+
+Built-in commands useful in tasks:
+
+| Command ID | Returns |
+|---|---|
+| `workbench.action.terminal.sendSequence` | N/A (used for side effects) |
+| `editor.action.clipboardCopyAction` | N/A |
+| `${command:pickFile}` | Path of a file chosen from a picker (if the command is registered by an extension) |
+
+---
+
+### Input Variable Reference
+
+| Syntax | Description |
+|---|---|
+| `${input:inputId}` | Prompts the user using the input definition with matching `id` in the `inputs` array. See [Section 11](#11-input-variables). |
+
+---
+
+### Variable Nesting and Composition
+
+Variables can be combined in a single string. They are not nestable (you cannot put a variable inside another variable's brackets), but they can be concatenated:
+
+```json
+{
+  "command": "${workspaceFolder}/.venv/bin/python",
+  "args": ["${fileDirname}/${fileBasenameNoExtension}_test.py"]
+}
+```
+
+If the open file is `/home/user/myproject/src/utils.py`, this resolves to:
+`/home/user/myproject/src/utils_test.py`
+
+---
+
+### Variable Transforms (Undocumented but Functional)
+
+VSCode doesn't officially support variable transforms in `tasks.json` the way some other editors do, but you can achieve transform effects using the `command` variable type with shell commands via extensions like `rioj7.command-variable`:
+
+```json
+{
+  "id": "uppercaseFilename",
+  "type": "command",
+  "command": "extension.commandvariable.transform",
+  "args": {
+    "text": "${fileBasenameNoExtension}",
+    "find": "(.*)",
+    "replace": "$1",
+    "flags": ""
+  }
+}
+```
+
+---
+
+## 18. Real-World Examples and Patterns
+
+### Full Python Project `tasks.json`
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "venv: create",
+      "type": "shell",
+      "command": "python3 -m venv ${workspaceFolder}/.venv",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      }
+    },
+    {
+      "label": "venv: install deps",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/pip install -r ${workspaceFolder}/requirements.txt",
+      "dependsOn": "venv: create",
+      "dependsOrder": "sequence",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
+      "label": "format: black",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/black",
+      "args": ["${workspaceFolder}/src", "--line-length", "100"],
+      "group": "build",
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "silent",
+        "clear": true,
+        "showReuseMessage": false
+      }
+    },
+    {
+      "label": "lint: pylint",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/pylint",
+      "args": ["${workspaceFolder}/src", "--output-format=parseable"],
+      "group": "build",
+      "problemMatcher": {
+        "owner": "pylint",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^([^:]+):(\\d+):(\\d+):\\s+(.+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
+        }
+      },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "silent",
+        "revealProblems": "onProblem",
+        "clear": true
+      }
+    },
+    {
+      "label": "lint: all",
+      "dependsOn": ["format: black", "lint: pylint"],
+      "dependsOrder": "sequence",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "test: run",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/pytest",
+      "args": [
+        "${workspaceFolder}/tests",
+        "-v",
+        "--tb=short",
+        "-k", "${input:testFilter}"
+      ],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "clear": true,
+        "showReuseMessage": false
+      },
+      "runOptions": {
+        "reevaluateOnRerun": false
+      }
+    },
+    {
+      "label": "test: watch",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/ptw -- -v --tb=short",
+      "isBackground": true,
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "clear": true
+      },
+      "problemMatcher": {
+        "owner": "pytest",
+        "pattern": {
+          "regexp": "^FAILED (.+)::(.+) - (.+)$",
+          "file": 1,
+          "message": 3
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^={3,} test session starts",
+          "endsPattern": "^={3,} \\d+ (passed|failed|error)"
+        }
+      }
+    },
+    {
+      "label": "run: current file",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": ["${file}"],
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "clear": true,
+        "showReuseMessage": false
+      }
+    },
+    {
+      "label": "run: with env",
+      "type": "shell",
+      "command": "set -a && source ${workspaceFolder}/.env && set +a && ${workspaceFolder}/.venv/bin/python ${file}",
+      "options": {
+        "shell": {
+          "executable": "/bin/bash",
+          "args": ["-l", "-c"]
+        }
+      },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "clear": true
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "testFilter",
+      "type": "promptString",
+      "description": "pytest -k filter expression (leave empty to run all)",
+      "default": ""
+    }
+  ]
+}
+```
+
+### Shell Script Project `tasks.json`
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "shellcheck: current file",
+      "type": "shell",
+      "command": "shellcheck --format=gcc --severity=${input:severity} ${file}",
+      "problemMatcher": {
+        "owner": "shellcheck",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^([^:]+):(\\d+):(\\d+):\\s+(note|warning|error):\\s+(.+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "silent",
+        "revealProblems": "onProblem",
+        "clear": true,
+        "showReuseMessage": false
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "shellcheck: all scripts",
+      "type": "shell",
+      "command": "find ${workspaceFolder} -name '*.sh' -not -path '*/.git/*' -print0 | xargs -0 shellcheck --format=gcc",
+      "problemMatcher": {
+        "owner": "shellcheck",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^([^:]+):(\\d+):(\\d+):\\s+(note|warning|error):\\s+(.+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "silent",
+        "revealProblems": "onProblem",
+        "clear": true
+      }
+    },
+    {
+      "label": "shfmt: format current file",
+      "type": "shell",
+      "command": "shfmt -w -i 2 -ci ${file}",
+      "presentation": {
+        "panel": "shared",
+        "reveal": "silent",
+        "showReuseMessage": false
+      }
+    },
+    {
+      "label": "run: current shell script",
+      "type": "shell",
+      "command": "/bin/bash ${file} ${input:scriptArgs}",
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "clear": true,
+        "showReuseMessage": false
+      }
+    },
+    {
+      "label": "run: with dry-run check",
+      "type": "shell",
+      "command": "/bin/bash -n ${file} && echo 'Syntax OK' && /bin/bash ${file}",
+      "options": {
+        "shell": {
+          "executable": "/bin/bash",
+          "args": ["-c"]
+        }
+      },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "clear": true
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "severity",
+      "type": "pickString",
+      "description": "Minimum severity to report",
+      "options": ["style", "info", "warning", "error"],
+      "default": "warning"
+    },
+    {
+      "id": "scriptArgs",
+      "type": "promptString",
+      "description": "Arguments to pass to the script",
+      "default": ""
+    }
+  ]
+}
+```
+
+### Perl Project `tasks.json`
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "perl: syntax check",
+      "type": "shell",
+      "command": "perl -wc -I${workspaceFolder}/lib ${file} 2>&1",
+      "problemMatcher": {
+        "owner": "perl",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+) at (.+) line (\\d+)",
+          "message": 1,
+          "file": 2,
+          "line": 3
+        }
+      },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "silent",
+        "revealProblems": "onProblem",
+        "clear": true,
+        "showReuseMessage": false
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "perl: run current file",
+      "type": "shell",
+      "command": "perl -I${workspaceFolder}/lib ${file}",
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "clear": true
+      }
+    },
+    {
+      "label": "perl: run tests (prove)",
+      "type": "shell",
+      "command": "prove -l -v ${workspaceFolder}/t/",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PERL5LIB": "${workspaceFolder}/lib"
+        }
+      },
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": {
+        "owner": "perl",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+) at (.+) line (\\d+)",
+          "message": 1,
+          "file": 2,
+          "line": 3
+        }
+      },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "clear": true
+      }
+    },
+    {
+      "label": "perl: perltidy current file",
+      "type": "shell",
+      "command": "perltidy -b ${file}",
+      "presentation": {
+        "panel": "shared",
+        "reveal": "silent",
+        "showReuseMessage": false
+      }
+    }
+  ]
+}
+```
+
+### Generic "Run Anything" Task with Input
+
+A versatile task that accepts an arbitrary command, useful as a quick launcher:
+
+```json
+{
+  "label": "run: ad-hoc command",
+  "type": "shell",
+  "command": "${input:command}",
+  "options": {
+    "cwd": "${workspaceFolder}",
+    "shell": {
+      "executable": "/bin/bash",
+      "args": ["-l", "-c"]
+    }
+  },
+  "presentation": {
+    "panel": "new",
+    "reveal": "always",
+    "clear": true,
+    "focus": true
+  },
+  "inputs": [
+    {
+      "id": "command",
+      "type": "promptString",
+      "description": "Shell command to run",
+      "default": "echo hello"
+    }
+  ]
+}
+```
+
+---
+
+## 19. Troubleshooting
+
+### Task does not appear in the task picker
+
+- Confirm the JSON is valid. Use `Ctrl+Shift+P` → **Open User Settings (JSON)** and try opening `tasks.json` in the editor — VSCode will highlight JSON syntax errors.
+- Check that `"version": "2.0.0"` is present at the top level.
+- Ensure the task's `label` field exists and is a non-empty string.
+- The task picker only shows tasks from the active workspace. If you have multiple folders open, confirm you've opened the right workspace.
+
+### Task runs but the command is not found
+
+The shell launched by the task may not have the tool on its `PATH`. Diagnose by adding a diagnostic step to the task command temporarily:
+
+```json
+{
+  "command": "echo PATH=$PATH && which python3 && python3 --version"
+}
+```
+
+If `python3` is missing, your shell profile isn't being sourced. Add `"args": ["-l", "-c"]` to your `options.shell` definition to force a login shell.
+
+### Variables are empty or not resolved
+
+Some variables require an active editor to resolve. `${file}`, `${lineNumber}`, `${selectedText}`, and similar variables are empty if no file is open in the editor when the task runs. Guard against this in scripts:
+
+```bash
+#!/usr/bin/env bash
+if [[ -z "$1" ]]; then
+  echo "Error: no file provided. Open a file in the editor before running this task."
+  exit 1
+fi
+```
+
+### `dependsOn` tasks run but the main task is skipped
+
+If a dependency task exits with a non-zero status, the dependent task does not run. Check the dependency's terminal output. Use `set -e` in shell tasks to make failures explicit:
+
+```json
+{
+  "command": "set -e && ./scripts/build.sh"
+}
+```
+
+### Problem matcher is not creating diagnostics
+
+The most common reasons are a miscounted capture group index or a regex that doesn't match the actual output format. Debug by:
+
+1. Capturing raw output to a file: `command 2>&1 | tee /tmp/task-output.txt`
+2. Testing the regex against that file in a regex tester (or `grep -P`)
+3. Checking that `fileLocation` is correct — if the paths in the output are absolute, use `"absolute"` not `"relative"`
+
+### `preLaunchTask` fails but debugging starts anyway
+
+Check `"debug.onTaskErrors"` in your settings. If it's `"debugAnyway"`, debugging will proceed even after a failed task. Change it to `"abort"` or `"prompt"`:
+
+```json
+{
+  "debug.onTaskErrors": "abort"
+}
+```
+
+### Task output contains garbled escape sequences
+
+Some tools emit ANSI color codes that VSCode's terminal renders correctly, but problem matchers see the raw bytes. Strip color codes before the matcher sees the output:
+
+```bash
+mycommand 2>&1 | sed 's/\x1b\[[0-9;]*m//g'
+```
+
+Or configure the tool to suppress color when not outputting to a terminal:
+
+```json
+{
+  "command": "pylint --output-format=text src/"
+}
+```
+
+### Background task never becomes "active"
+
+If a task marked `"isBackground": true` is blocking dependent tasks forever, the `background.endsPattern` in the problem matcher isn't matching any output line. Add a catch-all `endsPattern` for debugging:
+
+```json
+"background": {
+  "activeOnStart": true,
+  "beginsPattern": ".",
+  "endsPattern": "."
+}
+```
+
+This immediately marks the task as active (every line matches), allowing dependent tasks to proceed. Once your task's actual output patterns are identified, replace with accurate regexes.
+
+---
+
+*This document reflects VSCode behavior as of version 1.89 (May 2025). Task API details and variable support continue to evolve — refer to the [VSCode Tasks documentation](https://code.visualstudio.com/docs/editor/tasks) for changes in newer versions.*
+
